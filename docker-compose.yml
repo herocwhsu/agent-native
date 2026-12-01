@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:54329:5432"
+    environment:
+      POSTGRES_USER: agent_native
+      POSTGRES_PASSWORD: agent_native
+      POSTGRES_DB: agent_native
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent_native -d agent_native"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

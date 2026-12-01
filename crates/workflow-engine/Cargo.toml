@@ -1,0 +1,25 @@
+[package]
+name = "workflow-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agent-core = { workspace = true }
+agent-runtime = { workspace = true }
+apalis = { workspace = true }
+apalis-core = { workspace = true }
+apalis-postgres = { workspace = true }
+chrono = { workspace = true }
+context-manager = { workspace = true }
+petgraph = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+state-store = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+sqlx = { workspace = true }

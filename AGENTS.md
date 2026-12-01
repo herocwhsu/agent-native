@@ -8,21 +8,32 @@ Run `./init.sh` before and after changes. It is stateless and executes:
 4. `./scripts/cargo-run.sh clippy --workspace --all-targets -- -D warnings`
 5. `./scripts/cargo-run.sh test --workspace`
 
+For Phase 2 PostgreSQL integration tests (`state-store` and `workflow-engine`):
+```bash
+docker compose up -d postgres
+DATABASE_URL=postgres://agent_native:agent_native@127.0.0.1:54329/agent_native ./scripts/cargo-run.sh test -p state-store -p workflow-engine
+```
+
 ## Toolchain DI Switcher (`rustup` default <-> `docker`)
 Always invoke Cargo through `./scripts/cargo-run.sh` (never raw `cargo` or `docker`):
 - Default (`rustup` on host): `./scripts/cargo-run.sh test --workspace`
 - Docker backend: `CARGO_RUNNER=docker ./scripts/cargo-run.sh test --workspace` or `./scripts/cargo-run.sh --runner docker test --workspace`
-- Note: Do NOT run heavy parallel builds inside Colima Docker VM during local development (`kiro-gateway` shares that VM).
+- Note: Do NOT run heavy parallel builds inside Colima Docker VM during local development (`kiro-gateway` shares that VM). Keep the `postgres` compose service capped at `mem_limit: 512m`.
 
-## Workspace Layout (Phase 1)
-- `crates/agent-core`: shared traits (`AgentAdapter`, `Reconciler`), request/response/event/error types, `MockAgentAdapter`
-- `crates/agent-supervisor`: 4-level cancellation supervisor, semaphore concurrency cap, timeout, `TaskTracker` shutdown
-- `crates/agent-adapters/subprocess`: `CommandRunner` DI + Unix process-group isolation (`killpg` SIGTERM -> grace -> SIGKILL)
-- `crates/agent-adapters/http`: `reqwest` + SSE streaming adapter with idempotency headers & remote cancel
-- `crates/agent-adapters/rig`: `rig-core` completion/streaming adapter
-- `crates/agent-registry`: `RwLock` registry and `CapabilityFilter` discovery
-- `crates/event-bus`: `broadcast` fan-out and `mpsc` bridge
-- `crates/agent-runtime`: runtime facade wiring registry, supervisor, and event bus
+## Workspace Layout
+- Phase 1 (`Agent Execution Kernel`):
+  - `crates/agent-core`: shared traits (`AgentAdapter`, `Reconciler`), request/response/event/error types, `MockAgentAdapter`
+  - `crates/agent-supervisor`: 4-level cancellation supervisor, semaphore concurrency cap, timeout, `TaskTracker` shutdown
+  - `crates/agent-adapters/subprocess`: `CommandRunner` DI + Unix process-group isolation (`killpg` SIGTERM -> grace -> SIGKILL)
+  - `crates/agent-adapters/http`: `reqwest` + SSE streaming adapter with idempotency headers & remote cancel
+  - `crates/agent-adapters/rig`: `rig-core` completion/streaming adapter
+  - `crates/agent-registry`: `RwLock` registry and `CapabilityFilter` discovery
+  - `crates/event-bus`: `broadcast` fan-out and `mpsc` bridge
+  - `crates/agent-runtime`: runtime facade wiring registry, supervisor, and event bus
+- Phase 2 (`Workflow Engine`):
+  - `crates/state-store`: `StateStore` trait, `InMemoryStateStore`, `PostgresStateStore` (`sqlx` + migrations), checkpoint & orphan recovery queries
+  - `crates/context-manager`: `ContextManager` key/value scope, template rendering, byte-size caps, snapshot/restore
+  - `crates/workflow-engine`: `WorkflowGraph` (Petgraph DAG), `RetryPolicy`, `WorkflowExecutor`, `apalis` / `apalis-postgres` job worker
 
 ## Conventions
 - Keep edits scoped to your assigned crate; do not modify root `Cargo.toml` during parallel waves.
