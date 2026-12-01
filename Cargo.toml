@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/agent-core",
+    "crates/agent-supervisor",
+    "crates/event-bus",
+    "crates/agent-registry",
+    "crates/agent-runtime",
+    "crates/agent-adapters/subprocess",
+    "crates/agent-adapters/http",
+    "crates/agent-adapters/rig",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+async-trait = "0.1.92"
+axum = "0.8.9"
+eventsource-stream = "0.2.3"
+futures = "0.3.34"
+nix = { version = "0.32.0", features = ["signal", "process"] }
+reqwest = { version = "0.13.5", features = ["json", "stream"] }
+rig-core = "0.47.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = { version = "0.7.20", features = ["full"] }
+tracing = "0.1.44"
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+agent-core = { path = "crates/agent-core" }
+agent-supervisor = { path = "crates/agent-supervisor" }
+agent-event-bus = { path = "crates/event-bus" }
+agent-registry = { path = "crates/agent-registry" }
+agent-adapter-subprocess = { path = "crates/agent-adapters/subprocess" }
+agent-adapter-http = { path = "crates/agent-adapters/http" }
+agent-adapter-rig = { path = "crates/agent-adapters/rig" }

@@ -1,0 +1,25 @@
+[package]
+name = "agent-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agent-core = { workspace = true }
+agent-event-bus = { workspace = true }
+agent-registry = { workspace = true }
+agent-supervisor = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+agent-adapter-http = { workspace = true }
+agent-adapter-rig = { workspace = true }
+agent-adapter-subprocess = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+futures = { workspace = true }
+nix = { workspace = true }
+rig-core = { workspace = true }
+serde_json = { workspace = true }

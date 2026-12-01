@@ -1,0 +1,10 @@
+[package]
+name = "agent-event-bus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agent-core = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

@@ -1,0 +1,1 @@
+//! Rig-core agent adapter.

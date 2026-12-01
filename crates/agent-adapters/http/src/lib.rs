@@ -1,0 +1,1 @@
+//! HTTP/SSE agent adapter.
