@@ -7,4 +7,3 @@ license.workspace = true
 [dependencies]
 agent-core = { workspace = true }
 tokio = { workspace = true }
-tracing = { workspace = true }
