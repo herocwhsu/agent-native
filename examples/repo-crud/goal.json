@@ -1,0 +1,20 @@
+{
+  "goal_id": "repo-crud-goal-01",
+  "objective": "Implement the requested CRUD feature and unit tests in the target repository until all DoD criteria pass.",
+  "success_criteria": [
+    "All CRUD operations are implemented and covered by unit tests",
+    "All nodes complete without errors"
+  ],
+  "initial_context": {
+    "task": "Add an in-memory TodoStore CRUD class with create/get/list/update/delete.",
+    "dod": "All unit tests pass and blank titles / missing IDs fail loudly."
+  },
+  "constraints": {
+    "max_nodes": 6,
+    "max_iterations": 2,
+    "max_node_attempts": 2,
+    "max_node_backoff_ms": 5000,
+    "max_node_timeout_ms": 300000,
+    "allowed_agent_ids": ["planner", "coder", "tester", "reviewer"]
+  }
+}

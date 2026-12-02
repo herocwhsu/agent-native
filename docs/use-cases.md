@@ -1,0 +1,162 @@
+# Use Cases & Practical Walkthroughs
+
+This guide complements [`README.md`](../README.md) with concrete workflows using the templates in [`examples/repo-crud/`](../examples/repo-crud/).
+
+---
+
+## 1. Existing vs. New Repo CRUD Pipeline (`workflow run`)
+
+Use a fixed DAG when your team wants a repeatable sequence: **Plan → Implement → Parallel (Unit Test + Code Review)**.
+
+```mermaid
+flowchart LR
+    T["task.json + crud-workflow.json"] --> P["plan\n(planner: read repo & design)"]
+    P --> I["implement\n(coder: edit code & tests)"]
+    I --> V["verify\n(tester: deterministic unittest/cargo/npm)"]
+    I --> R["review\n(reviewer: read-only diff review)"]
+```
+
+### Step-by-Step Commands
+
+1. **Prepare a target repository** (existing repo or a fresh `git init` directory):
+   ```bash
+   export TARGET_REPO=/path/to/your/target-repo
+   ```
+   > **Tip for custom shell aliases:** If you invoke Claude Code or Codex through wrapper commands (such as `claude-kiro` or `codex-kiro` defined in your shell), set `CLAUDE_CMD`, `CODEX_CMD`, or `TEST_CMD` before starting `agent-native-server`.
+
+2. **Build binaries & start the server:**
+   ```bash
+   ./scripts/cargo-run.sh build -p agent-native-server -p agent-native-cli
+
+   export AGENT_NATIVE_SERVER="http://127.0.0.1:8080"
+   export AGENT_NATIVE_TOKEN="change-me-dev-token"
+
+   ./target/debug/agent-native-server \
+     --bind 127.0.0.1:8080 \
+     --api-token "$AGENT_NATIVE_TOKEN" \
+     --agents-config ./examples/repo-crud/agents.json
+   ```
+
+3. **Verify the roster in another terminal:**
+   ```bash
+   export AGENT_NATIVE_SERVER="http://127.0.0.1:8080"
+   export AGENT_NATIVE_TOKEN="change-me-dev-token"
+
+   ./target/debug/agent-native-cli agents list
+   ```
+
+4. **Run the pipeline and wait for completion:**
+   ```bash
+   ./target/debug/agent-native-cli --timeout-secs 600 workflow run \
+     --file ./examples/repo-crud/crud-workflow.json \
+     --context ./examples/repo-crud/task.json \
+     --wait
+   ```
+
+5. **Inspect the generated changes in `$TARGET_REPO`:**
+   ```bash
+   git -C "$TARGET_REPO" status -s
+   git -C "$TARGET_REPO" diff
+   ```
+
+To adapt this template for a **new repo**, keep the exact same workflow JSON and update `task.json` (`"task"` and `"dod"`) plus `TEST_CMD` (for example `TEST_CMD="cargo test"` or `TEST_CMD="npm test"`).
+
+---
+
+## 2. Dynamic Plan–Execute–Replan Loop (`goal run`)
+
+Use `goal run` when you want `GoalRunner` to choose capable agents dynamically by tags, generate a DAG, evaluate completion, and replan if a step fails (up to `constraints.max_iterations`).
+
+1. **Start the server with `--planner-agent` enabled:**
+   ```bash
+   ./target/debug/agent-native-server \
+     --bind 127.0.0.1:8080 \
+     --api-token "$AGENT_NATIVE_TOKEN" \
+     --agents-config ./examples/repo-crud/agents.json \
+     --planner-agent planner
+   ```
+
+2. **Submit [`examples/repo-crud/goal.json`](../examples/repo-crud/goal.json):**
+   ```bash
+   ./target/debug/agent-native-cli --timeout-secs 600 goal run \
+     --file ./examples/repo-crud/goal.json \
+     --context ./examples/repo-crud/task.json \
+     -o json
+   ```
+
+---
+
+## 3. Remote A2A Agents, Live SSE & Operations
+
+### Dynamically Register and Remove an A2A Agent
+```bash
+# Discovers /.well-known/agent.json and enforces SSRF policy before registering
+./target/debug/agent-native-cli agents register-a2a \
+  --id remote-reviewer \
+  --name "Remote A2A Reviewer" \
+  --url https://agent.example.com \
+  --tag review --tag a2a
+
+./target/debug/agent-native-cli agents list
+./target/debug/agent-native-cli agents remove remote-reviewer
+```
+
+### Live Event Streaming & Run Cancellation
+```bash
+# Terminal 1: stream live AgentEvent SSE frames (stop with Ctrl-C or --limit 25)
+./target/debug/agent-native-cli events --limit 25
+
+# Terminal 2: submit async (without --wait), check status, or cancel cleanly
+RUN_ID=$(./target/debug/agent-native-cli -o json workflow run \
+  --file ./examples/repo-crud/crud-workflow.json \
+  --context ./examples/repo-crud/task.json | jq -r '.run_id')
+
+./target/debug/agent-native-cli workflow status "$RUN_ID"
+./target/debug/agent-native-cli workflow cancel "$RUN_ID"
+```
+
+### Interactive Approvals, Budget & Audit
+When a `GovernedAgentAdapter` is wired with `InteractiveApprovalGate`:
+```bash
+./target/debug/agent-native-cli approvals list
+./target/debug/agent-native-cli approvals approve <request_id> --approver "alice" --comment "LGTM"
+./target/debug/agent-native-cli approvals reject <request_id> --approver "alice" --reason "Missing tests"
+./target/debug/agent-native-cli budget
+./target/debug/agent-native-cli audit --limit 50
+```
+
+---
+
+## 4. Embedding as a Rust Library (Governance + Docker Sandbox)
+
+When embedding `agent-native` in your own Rust service to enforce policies, budgets, interactive approvals, or Docker sandboxing:
+
+```rust
+use std::sync::Arc;
+use agent_adapter_subprocess::{SubprocessAdapter, SubprocessConfig};
+use agent_runtime::AgentRuntime;
+use policy_engine::{
+    BudgetConfig, BudgetTracker, GovernanceConfig, GovernedAgentAdapter,
+    InMemoryAuditSink, InteractiveApprovalGate, PolicyConfig, PolicyEngine,
+};
+
+let raw_adapter = Arc::new(SubprocessAdapter::new(SubprocessConfig::new("coder", "./scripts/code.sh")));
+let policy = Arc::new(PolicyEngine::new(PolicyConfig::default())?);
+let gate = Arc::new(InteractiveApprovalGate::default());
+let budget = Arc::new(BudgetTracker::new(BudgetConfig::default()));
+let audit = Arc::new(InMemoryAuditSink::try_new(1024)?);
+
+let governed = Arc::new(GovernedAgentAdapter::new(
+    raw_adapter,
+    policy,
+    gate,
+    budget,
+    audit,
+    GovernanceConfig::default(),
+));
+
+let runtime = AgentRuntime::default();
+runtime.register_adapter(governed)?;
+```
+
+For tool execution inside isolated containers, pair `ToolGateway` with `DockerCommandRunner` (`crates/tool-gateway`) using `--network none`, `--read-only`, and canonicalized mount validation.
