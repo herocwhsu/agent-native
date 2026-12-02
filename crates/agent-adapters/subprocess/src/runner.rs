@@ -14,6 +14,7 @@ use tokio::process::Command;
 use tokio::task::JoinHandle;
 
 pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+pub const STDOUT_TAIL_MAX_BYTES: usize = 256 * 1024;
 const PIPE_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const READ_CHUNK_SIZE: usize = 8192;
 
@@ -26,11 +27,13 @@ pub struct CommandSpec {
     pub stdin: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandOutput {
     pub stdout: String,
     pub stderr: String,
     pub exit_code: i32,
+    pub stdout_truncated: bool,
+    pub stdout_tail: String,
 }
 
 #[async_trait::async_trait]
@@ -109,6 +112,64 @@ fn append_capped(target: &mut String, chunk: &str, max_bytes: usize) {
     }
 }
 
+fn append_tail(target: &mut String, chunk: &str, max_bytes: usize) {
+    if max_bytes == 0 {
+        return;
+    }
+    if chunk.len() >= max_bytes {
+        let mut start = chunk.len() - max_bytes;
+        while start < chunk.len() && !chunk.is_char_boundary(start) {
+            start += 1;
+        }
+        target.clear();
+        target.push_str(&chunk[start..]);
+    } else {
+        target.push_str(chunk);
+        if target.len() > max_bytes {
+            let mut start = target.len() - max_bytes;
+            while start < target.len() && !target.is_char_boundary(start) {
+                start += 1;
+            }
+            target.drain(..start);
+        }
+    }
+}
+
+#[derive(Default)]
+struct OutputCapture {
+    text: String,
+    tail: String,
+    truncated: bool,
+    track_tail: bool,
+}
+
+impl OutputCapture {
+    fn new(track_tail: bool) -> Self {
+        Self {
+            text: String::new(),
+            tail: String::new(),
+            truncated: false,
+            track_tail,
+        }
+    }
+
+    fn push(&mut self, chunk: &str, max_bytes: usize) {
+        if self.truncated || self.text.len() >= max_bytes {
+            if !chunk.is_empty() {
+                self.truncated = true;
+            }
+        } else if self.text.len() + chunk.len() <= max_bytes {
+            self.text.push_str(chunk);
+        } else {
+            self.truncated = true;
+            append_capped(&mut self.text, chunk, max_bytes);
+        }
+        if self.track_tail {
+            append_tail(&mut self.tail, chunk, STDOUT_TAIL_MAX_BYTES);
+        }
+    }
+}
+
 fn decode_utf8_chunk(pending: &mut Vec<u8>, input: &[u8]) -> String {
     pending.extend_from_slice(input);
     let mut out = String::new();
@@ -156,14 +217,14 @@ async fn emit_decoded_chunk(
     stream: OutputStream,
     ctx: &ExecutionContext,
     max_output_bytes: usize,
-    acc: &Arc<Mutex<String>>,
+    acc: &Arc<Mutex<OutputCapture>>,
 ) {
     if chunk.is_empty() {
         return;
     }
     {
         let mut guard = acc.lock().unwrap_or_else(|e| e.into_inner());
-        append_capped(&mut guard, &chunk, max_output_bytes);
+        guard.push(&chunk, max_output_bytes);
     }
     ctx.emit(AgentEvent::OutputChunk {
         execution_id: ctx.execution_id.clone(),
@@ -178,7 +239,7 @@ fn spawn_output_reader<R>(
     stream: OutputStream,
     ctx: ExecutionContext,
     max_output_bytes: usize,
-    acc: Arc<Mutex<String>>,
+    acc: Arc<Mutex<OutputCapture>>,
 ) -> JoinHandle<()>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -289,8 +350,8 @@ impl CommandRunner for LocalCommandRunner {
             _ => None,
         };
 
-        let stdout_buf = Arc::new(Mutex::new(String::new()));
-        let stderr_buf = Arc::new(Mutex::new(String::new()));
+        let stdout_buf = Arc::new(Mutex::new(OutputCapture::new(true)));
+        let stderr_buf = Arc::new(Mutex::new(OutputCapture::new(false)));
 
         let stdout_pipe = child
             .stdout
@@ -361,12 +422,14 @@ impl CommandRunner for LocalCommandRunner {
                     drain_handle(stdout_task, PIPE_DRAIN_TIMEOUT),
                     drain_handle(stderr_task, PIPE_DRAIN_TIMEOUT),
                 );
-                let stdout = stdout_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                let stderr = stderr_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let stdout_guard = stdout_buf.lock().unwrap_or_else(|e| e.into_inner());
+                let stderr_guard = stderr_buf.lock().unwrap_or_else(|e| e.into_inner());
                 Ok(CommandOutput {
-                    stdout,
-                    stderr,
+                    stdout: stdout_guard.text.clone(),
+                    stderr: stderr_guard.text.clone(),
                     exit_code: exit_status_to_code(status),
+                    stdout_truncated: stdout_guard.truncated,
+                    stdout_tail: stdout_guard.tail.clone(),
                 })
             }
         }
@@ -397,5 +460,20 @@ mod tests {
 
         assert_eq!(decode_utf8_chunk(&mut pending, b"\xA9"), "é");
         assert!(pending.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod output_capture_tests {
+    use super::OutputCapture;
+
+    #[test]
+    fn chunks_after_a_truncation_are_never_spliced_into_the_head() {
+        let mut capture = OutputCapture::new(false);
+        capture.push("abcd", 5);
+        capture.push("é", 5);
+        capture.push("x", 5);
+        assert!(capture.truncated);
+        assert_eq!(capture.text, "abcd");
     }
 }

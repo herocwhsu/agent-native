@@ -382,6 +382,7 @@ impl CommandRunner for RecordingRunner {
                 stdout: "mock-out".to_owned(),
                 stderr: String::new(),
                 exit_code: 0,
+                ..Default::default()
             }))
     }
 }
@@ -404,6 +405,7 @@ async fn command_spec_mapping_and_runner_di_with_mock() {
         pass_prompt_via_stdin: false,
         max_output_bytes: 2048,
         tags: vec![],
+        ..Default::default()
     };
 
     let adapter_args = SubprocessAdapter::with_runner(config_args, Arc::clone(&runner) as _);
@@ -490,6 +492,7 @@ impl CommandRunner for BlockingRunner {
                 stdout: "done".to_owned(),
                 stderr: String::new(),
                 exit_code: 0,
+                ..Default::default()
             }),
         }
     }

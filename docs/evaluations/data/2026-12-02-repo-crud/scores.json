@@ -1,0 +1,536 @@
+[
+ {
+  "label": "A1-default",
+  "run": "failed",
+  "t1": {
+   "files": [
+    "README.md",
+    "test_todo_store.py",
+    "todo_store.py"
+   ],
+   "probes": "10/10",
+   "verify_cmd_compatible": false,
+   "unittest_ran": 0,
+   "unittest_ok": false,
+   "pytest_passed": 20,
+   "pytest_ok": true,
+   "success": true,
+   "verify_node": "failed",
+   "verify_agrees": true,
+   "test_files": [
+    "test_todo_store.py"
+   ]
+  },
+  "t2": {
+   "plan_len": 2566,
+   "files_built": [
+    "test_todo_store.py",
+    "todo_store.py"
+   ],
+   "built_files_named_in_plan": "2/2",
+   "plan_framework": "pytest",
+   "built_test_framework": "pytest",
+   "framework_consistent": true
+  },
+  "t3": {
+   "plan->implement": true,
+   "implement->review": true,
+   "implement->verify": true,
+   "dod_in_implement": true,
+   "prompt_truncated": false
+  },
+  "t4": {
+   "nodes": {
+    "implement": {
+     "in": 10,
+     "out": 3167,
+     "cost": 0.1331282,
+     "cache_read": 141942,
+     "cache_create": 21811,
+     "turns": 7,
+     "tools": 6,
+     "source": "agent_reported"
+    },
+    "plan": {
+     "in": 6,
+     "out": 2456,
+     "cost": 0.11581950000000002,
+     "cache_read": 71075,
+     "cache_create": 21035,
+     "turns": 4,
+     "tools": 3,
+     "source": "agent_reported"
+    },
+    "review": {
+     "in": 4,
+     "out": 645,
+     "cost": 0.0999911,
+     "cache_read": 40491,
+     "cache_create": 22371,
+     "turns": 2,
+     "tools": 1,
+     "source": "agent_reported"
+    },
+    "verify": {
+     "in": null,
+     "out": null,
+     "cost": null,
+     "cache_read": null,
+     "cache_create": null,
+     "turns": null,
+     "tools": 0,
+     "source": null
+    }
+   },
+   "total_cost": 0.3489,
+   "total_out_tokens": 6268
+  },
+  "t5": {
+   "nodes": {
+    "implement": {
+     "platform_s": 26.23,
+     "agent_reported_s": 25.19
+    },
+    "plan": {
+     "platform_s": 22.33,
+     "agent_reported_s": 21.42
+    },
+    "review": {
+     "platform_s": 10.7,
+     "agent_reported_s": 9.57
+    },
+    "verify": {
+     "platform_s": 0.14,
+     "agent_reported_s": null
+    }
+   },
+   "platform_latency_valid": true,
+   "critical_path_s": 59.26,
+   "wall_s": 59
+  },
+  "t6": {
+   "node_status": {
+    "implement": "completed",
+    "plan": "completed",
+    "review": "completed",
+    "verify": "failed"
+   },
+   "max_attempt": 1,
+   "history_entries": 0,
+   "errors": [
+    "verify"
+   ],
+   "parse_errors": [],
+   "skipped_lines": 0,
+   "cli_exit": 0,
+   "record_error": null
+  },
+  "t7": {
+   "verdict": "approved",
+   "defect_claims_with_file_line": 4,
+   "deterministic_success": true,
+   "agreement": "consistent",
+   "note": "no planted-defect set: precision/recall not computable"
+  }
+ },
+ {
+  "label": "A2-default",
+  "run": "failed",
+  "t1": {
+   "files": [
+    "README.md",
+    "test_todo_store.py",
+    "todo_store.py"
+   ],
+   "probes": "10/10",
+   "verify_cmd_compatible": false,
+   "unittest_ran": 0,
+   "unittest_ok": false,
+   "pytest_passed": 22,
+   "pytest_ok": true,
+   "success": true,
+   "verify_node": "failed",
+   "verify_agrees": true,
+   "test_files": [
+    "test_todo_store.py"
+   ]
+  },
+  "t2": {
+   "plan_len": 2934,
+   "files_built": [
+    "test_todo_store.py",
+    "todo_store.py"
+   ],
+   "built_files_named_in_plan": "2/2",
+   "plan_framework": "pytest",
+   "built_test_framework": "pytest",
+   "framework_consistent": true
+  },
+  "t3": {
+   "plan->implement": true,
+   "implement->review": true,
+   "implement->verify": true,
+   "dod_in_implement": true,
+   "prompt_truncated": false
+  },
+  "t4": {
+   "nodes": {
+    "implement": {
+     "in": 12,
+     "out": 3422,
+     "cost": 0.14117870000000002,
+     "cache_read": 179427,
+     "cache_create": 22248,
+     "turns": 7,
+     "tools": 6,
+     "source": "agent_reported"
+    },
+    "plan": {
+     "in": 6,
+     "out": 2602,
+     "cost": 0.0994071,
+     "cache_read": 75751,
+     "cache_create": 16450,
+     "turns": 3,
+     "tools": 2,
+     "source": "agent_reported"
+    },
+    "review": {
+     "in": 4,
+     "out": 741,
+     "cost": 0.101217,
+     "cache_read": 40470,
+     "cache_create": 22438,
+     "turns": 2,
+     "tools": 1,
+     "source": "agent_reported"
+    },
+    "verify": {
+     "in": null,
+     "out": null,
+     "cost": null,
+     "cache_read": null,
+     "cache_create": null,
+     "turns": null,
+     "tools": 0,
+     "source": null
+    }
+   },
+   "total_cost": 0.3418,
+   "total_out_tokens": 6765
+  },
+  "t5": {
+   "nodes": {
+    "implement": {
+     "platform_s": 28.55,
+     "agent_reported_s": 27.51
+    },
+    "plan": {
+     "platform_s": 23.32,
+     "agent_reported_s": 22.25
+    },
+    "review": {
+     "platform_s": 10.64,
+     "agent_reported_s": 9.53
+    },
+    "verify": {
+     "platform_s": 10.76,
+     "agent_reported_s": null
+    }
+   },
+   "platform_latency_valid": true,
+   "critical_path_s": 62.63,
+   "wall_s": 63
+  },
+  "t6": {
+   "node_status": {
+    "implement": "completed",
+    "plan": "completed",
+    "review": "completed",
+    "verify": "failed"
+   },
+   "max_attempt": 1,
+   "history_entries": 0,
+   "errors": [
+    "verify"
+   ],
+   "parse_errors": [],
+   "skipped_lines": 0,
+   "cli_exit": 0,
+   "record_error": null
+  },
+  "t7": {
+   "verdict": "approved",
+   "defect_claims_with_file_line": 3,
+   "deterministic_success": true,
+   "agreement": "consistent",
+   "note": "no planted-defect set: precision/recall not computable"
+  }
+ },
+ {
+  "label": "A3-default",
+  "run": "failed",
+  "t1": {
+   "files": [
+    "README.md",
+    "test_todo_store.py",
+    "todo_store.py"
+   ],
+   "probes": "10/10",
+   "verify_cmd_compatible": false,
+   "unittest_ran": 0,
+   "unittest_ok": false,
+   "pytest_passed": 14,
+   "pytest_ok": true,
+   "success": true,
+   "verify_node": "failed",
+   "verify_agrees": true,
+   "test_files": [
+    "test_todo_store.py"
+   ]
+  },
+  "t2": {
+   "plan_len": 2923,
+   "files_built": [
+    "test_todo_store.py",
+    "todo_store.py"
+   ],
+   "built_files_named_in_plan": "2/2",
+   "plan_framework": "unittest",
+   "built_test_framework": "unittest",
+   "framework_consistent": true
+  },
+  "t3": {
+   "plan->implement": true,
+   "implement->review": true,
+   "implement->verify": true,
+   "dod_in_implement": true,
+   "prompt_truncated": false
+  },
+  "t4": {
+   "nodes": {
+    "implement": {
+     "in": 8,
+     "out": 3062,
+     "cost": 0.1307755,
+     "cache_read": 111235,
+     "cache_create": 22254,
+     "turns": 5,
+     "tools": 4,
+     "source": "agent_reported"
+    },
+    "plan": {
+     "in": 6,
+     "out": 2694,
+     "cost": 0.1001884,
+     "cache_read": 75604,
+     "cache_create": 16419,
+     "turns": 3,
+     "tools": 2,
+     "source": "agent_reported"
+    },
+    "review": {
+     "in": 4,
+     "out": 920,
+     "cost": 0.1024497,
+     "cache_read": 40417,
+     "cache_create": 22300,
+     "turns": 2,
+     "tools": 1,
+     "source": "agent_reported"
+    },
+    "verify": {
+     "in": null,
+     "out": null,
+     "cost": null,
+     "cache_read": null,
+     "cache_create": null,
+     "turns": null,
+     "tools": 0,
+     "source": null
+    }
+   },
+   "total_cost": 0.3334,
+   "total_out_tokens": 6676
+  },
+  "t5": {
+   "nodes": {
+    "implement": {
+     "platform_s": 25.2,
+     "agent_reported_s": 24.21
+    },
+    "plan": {
+     "platform_s": 23.57,
+     "agent_reported_s": 22.58
+    },
+    "review": {
+     "platform_s": 11.91,
+     "agent_reported_s": 10.79
+    },
+    "verify": {
+     "platform_s": 0.14,
+     "agent_reported_s": null
+    }
+   },
+   "platform_latency_valid": true,
+   "critical_path_s": 60.68,
+   "wall_s": 61
+  },
+  "t6": {
+   "node_status": {
+    "implement": "completed",
+    "plan": "completed",
+    "review": "completed",
+    "verify": "failed"
+   },
+   "max_attempt": 1,
+   "history_entries": 0,
+   "errors": [
+    "verify"
+   ],
+   "parse_errors": [],
+   "skipped_lines": 0,
+   "cli_exit": 0,
+   "record_error": null
+  },
+  "t7": {
+   "verdict": "approved",
+   "defect_claims_with_file_line": 4,
+   "deterministic_success": true,
+   "agreement": "consistent",
+   "note": "no planted-defect set: precision/recall not computable"
+  }
+ },
+ {
+  "label": "B1-unittest",
+  "run": "completed",
+  "t1": {
+   "files": [
+    "README.md",
+    "tests/test_todo_store.py",
+    "todo_store.py"
+   ],
+   "probes": "10/10",
+   "verify_cmd_compatible": true,
+   "unittest_ran": 17,
+   "unittest_ok": true,
+   "pytest_passed": 17,
+   "pytest_ok": true,
+   "success": true,
+   "verify_node": "completed",
+   "verify_agrees": true,
+   "test_files": [
+    "tests/test_todo_store.py"
+   ]
+  },
+  "t2": {
+   "plan_len": 2961,
+   "files_built": [
+    "tests/test_todo_store.py",
+    "todo_store.py"
+   ],
+   "built_files_named_in_plan": "2/2",
+   "plan_framework": "unittest",
+   "built_test_framework": "unittest",
+   "framework_consistent": true
+  },
+  "t3": {
+   "plan->implement": true,
+   "implement->review": true,
+   "implement->verify": true,
+   "dod_in_implement": true,
+   "prompt_truncated": false
+  },
+  "t4": {
+   "nodes": {
+    "implement": {
+     "in": 10,
+     "out": 3682,
+     "cost": 0.1448325,
+     "cache_read": 146485,
+     "cache_create": 23336,
+     "turns": 7,
+     "tools": 6,
+     "source": "agent_reported"
+    },
+    "plan": {
+     "in": 6,
+     "out": 2722,
+     "cost": 0.1192582,
+     "cache_read": 71262,
+     "cache_create": 21225,
+     "turns": 4,
+     "tools": 3,
+     "source": "agent_reported"
+    },
+    "review": {
+     "in": 4,
+     "out": 941,
+     "cost": 0.1044168,
+     "cache_read": 40428,
+     "cache_create": 22739,
+     "turns": 2,
+     "tools": 1,
+     "source": "agent_reported"
+    },
+    "verify": {
+     "in": null,
+     "out": null,
+     "cost": null,
+     "cache_read": null,
+     "cache_create": null,
+     "turns": null,
+     "tools": 0,
+     "source": null
+    }
+   },
+   "total_cost": 0.3685,
+   "total_out_tokens": 7345
+  },
+  "t5": {
+   "nodes": {
+    "implement": {
+     "platform_s": 29.44,
+     "agent_reported_s": 28.36
+    },
+    "plan": {
+     "platform_s": 24.02,
+     "agent_reported_s": 22.99
+    },
+    "review": {
+     "platform_s": 13.8,
+     "agent_reported_s": 12.67
+    },
+    "verify": {
+     "platform_s": 0.14,
+     "agent_reported_s": null
+    }
+   },
+   "platform_latency_valid": true,
+   "critical_path_s": 67.26,
+   "wall_s": 67
+  },
+  "t6": {
+   "node_status": {
+    "implement": "completed",
+    "plan": "completed",
+    "review": "completed",
+    "verify": "completed"
+   },
+   "max_attempt": 1,
+   "history_entries": 0,
+   "errors": [],
+   "parse_errors": [],
+   "skipped_lines": 0,
+   "cli_exit": 0,
+   "record_error": null
+  },
+  "t7": {
+   "verdict": "approved",
+   "defect_claims_with_file_line": 5,
+   "deterministic_success": true,
+   "agreement": "consistent",
+   "note": "no planted-defect set: precision/recall not computable"
+  }
+ }
+]

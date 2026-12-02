@@ -1,0 +1,4 @@
+{
+  "task": "Add an in-memory TodoStore CRUD class in todo_store.py with create(title), get(todo_id), list(), update(todo_id, title=None, done=None), and delete(todo_id), raising KeyError on missing IDs and ValueError on blank titles.",
+  "dod": "1) All 5 CRUD methods implemented cleanly; 2) Blank title raises ValueError; 3) Missing ID raises KeyError; 4) Unit tests use Python unittest, are discoverable by `python3 -m unittest discover -s tests`, cover happy and error paths, and pass."
+}

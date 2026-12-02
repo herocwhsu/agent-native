@@ -57,6 +57,8 @@ dependencies = [
  "agent-core",
  "async-trait",
  "nix",
+ "serde",
+ "serde_json",
  "tokio",
  "tokio-util",
  "tracing",

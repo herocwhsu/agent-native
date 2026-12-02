@@ -160,3 +160,46 @@ runtime.register_adapter(governed)?;
 ```
 
 For tool execution inside isolated containers, pair `ToolGateway` with `DockerCommandRunner` (`crates/tool-gateway`) using `--network none`, `--read-only`, and canonicalized mount validation.
+
+---
+
+## 5. Recording a run for evaluation
+
+Use [`scripts/eval/record-run.sh`](../scripts/eval/record-run.sh) to capture a self-contained evaluation bundle for a single workflow run.
+
+1. **Start the server with `--no-fail-fast` and an API token** (so downstream nodes like `review` still run if `verify` fails, and `/api/v1/workflows/{id}/record` is enabled):
+   ```bash
+   export AGENT_NATIVE_SERVER="http://127.0.0.1:8080"
+   export AGENT_NATIVE_TOKEN="change-me-dev-token"
+   export TARGET_REPO=/path/to/your/target-repo
+
+   ./target/debug/agent-native-server \
+     --bind 127.0.0.1:8080 \
+     --api-token "$AGENT_NATIVE_TOKEN" \
+     --no-fail-fast \
+     --agents-config ./examples/repo-crud/agents.claude-only.json
+   ```
+
+2. **Record a run into a fresh bundle directory outside `$TARGET_REPO`:**
+   ```bash
+   ./scripts/eval/record-run.sh \
+     --bundle-dir /tmp/eval-bundles/run-01 \
+     --target-repo "$TARGET_REPO" \
+     --workflow ./examples/repo-crud/crud-workflow.json \
+     --context ./examples/repo-crud/task-unittest.json \
+     --roster ./examples/repo-crud/agents.claude-only.json \
+     --wrapper-dir ./examples/repo-crud/scripts \
+     --label "repo-crud-unittest" \
+     --timeout-secs 1800
+   ```
+   `--timeout-secs` (default 3600) bounds how long the CLI waits for the run to finish. The repo diff covers files git lists (tracked plus untracked, not `.gitignore`d) and is built from plain copies, so the target repo's git config is never executed.
+
+3. **Bundle contents:**
+   - `manifest.json`: schema version, label, start/end epochs, CLI exit code, `run_id`, `agent-native` git SHA, SHA-256 hashes of the roster and wrapper scripts, binary versions, and target repo `HEAD` SHA.
+   - `record.json`: full run record from `agent-native-cli workflow record` (per-node rendered prompts, outputs, usage/cost metadata, tool calls, attempt history, and context snapshot).
+   - `run-result.json`: stdout from `workflow run --wait -o json`.
+   - `context.json`: copy of the input `--context` file.
+   - `repo_before.txt`, `repo_after.diff`, `repo_status.txt`: target repo `HEAD` and status before the run, full tracked + untracked diff after (without mutating the repo's real index), and final `git status --porcelain`.
+   - `events.sse`: best-effort, lossy SSE stream capture (omit with `--no-events`).
+
+> **Security note:** Bundles contain rendered prompts, agent outputs, tool calls, context inputs, and repository diffs verbatim, which may include secrets or tokens. Keep bundle directories private (`0700`/`0600`) and always outside `$TARGET_REPO`.

@@ -172,6 +172,8 @@ pub struct SubprocessAgentDefinition {
     #[serde(default)]
     pub pass_prompt_via_stdin: bool,
     #[serde(default)]
+    pub output_format: agent_adapter_subprocess::OutputFormat,
+    #[serde(default)]
     pub tags: Vec<String>,
 }
 
@@ -235,6 +237,7 @@ pub async fn register_configured_agents(
                 config.base_args = definition.args;
                 config.env = definition.env;
                 config.pass_prompt_via_stdin = definition.pass_prompt_via_stdin;
+                config.output_format = definition.output_format;
                 config.tags = definition.tags;
                 Arc::new(SubprocessAdapter::new(config))
             }

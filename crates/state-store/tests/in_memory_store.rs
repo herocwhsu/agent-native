@@ -9,8 +9,8 @@ use agent_core::{
 use chrono::{Duration as ChronoDuration, Utc};
 use serde_json::json;
 use state_store::{
-    InMemoryStateStore, NodeExecutionRecord, NodeId, NodeStatus, StateError, StateStore,
-    WorkflowCheckpoint, WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
+    AttemptSummary, InMemoryStateStore, NodeExecutionRecord, NodeId, NodeStatus, StateError,
+    StateStore, WorkflowCheckpoint, WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
 };
 
 fn sample_run(run_id: WorkflowRunId, status: WorkflowStatus) -> WorkflowRunRecord {
@@ -49,6 +49,9 @@ fn sample_node(
         error: None,
         started_at: None,
         finished_at: None,
+        rendered_prompt: None,
+        attempt_history: Vec::new(),
+        attempt_history_dropped: 0,
     }
 }
 
@@ -532,4 +535,138 @@ async fn concurrent_updates_and_poison_recovery() {
         .nodes
         .values()
         .all(|n| n.status == NodeStatus::Completed && n.attempt == 1));
+}
+
+#[test]
+fn attempt_summary_json_roundtrip() {
+    let now = Utc::now();
+    let summary = AttemptSummary {
+        attempt: 2,
+        execution_id: ExecutionId::new(),
+        status: NodeStatus::Failed,
+        error: Some(AgentError::Process("boom".to_owned())),
+        started_at: Some(now),
+        finished_at: Some(now + ChronoDuration::seconds(3)),
+        usage: Some(TokenUsage {
+            input_tokens: 120,
+            output_tokens: 45,
+        }),
+        metadata: BTreeMap::from([
+            ("cost_usd".to_owned(), json!(0.012)),
+            ("model".to_owned(), json!("claude-sonnet")),
+        ]),
+    };
+
+    let json_val = serde_json::to_value(&summary).unwrap();
+    let roundtrip: AttemptSummary = serde_json::from_value(json_val).unwrap();
+    assert_eq!(roundtrip, summary);
+}
+
+#[test]
+fn node_execution_record_serde_defaults() {
+    let run_id = WorkflowRunId::new();
+    let exec_id = ExecutionId::new();
+    let legacy_json = json!({
+        "run_id": run_id,
+        "node_id": "step-a",
+        "execution_id": exec_id,
+        "attempt": 1,
+        "status": "completed",
+        "idempotency_key": "k1",
+        "output": null,
+        "error": null,
+        "started_at": null,
+        "finished_at": null
+    });
+
+    let record: NodeExecutionRecord = serde_json::from_value(legacy_json).unwrap();
+    assert_eq!(record.rendered_prompt, None);
+    assert!(record.attempt_history.is_empty());
+    assert_eq!(record.attempt_history_dropped, 0);
+}
+
+#[test]
+fn push_attempt_caps_at_16_and_counts_dropped() {
+    let run_id = WorkflowRunId::new();
+    let mut node = sample_node(&run_id, "capped", 0, NodeStatus::Running);
+
+    for i in 1..=17u32 {
+        node.push_attempt(AttemptSummary {
+            attempt: i,
+            execution_id: ExecutionId::from(format!("exec-{i}")),
+            status: NodeStatus::Failed,
+            error: Some(AgentError::Process(format!("err-{i}"))),
+            started_at: None,
+            finished_at: None,
+            usage: None,
+            metadata: BTreeMap::new(),
+        });
+    }
+
+    assert_eq!(node.attempt_history.len(), 16);
+    assert_eq!(node.attempt_history_dropped, 1);
+    let attempts: Vec<u32> = node.attempt_history.iter().map(|a| a.attempt).collect();
+    assert_eq!(attempts, (2..=17).collect::<Vec<u32>>());
+}
+
+#[tokio::test]
+async fn in_memory_roundtrips_prompt_and_attempt_history() {
+    let store = InMemoryStateStore::new();
+    let run_id = WorkflowRunId::new();
+    let mut n1 = sample_node(&run_id, "n1", 0, NodeStatus::Pending);
+    n1.rendered_prompt = Some("initial prompt".to_owned());
+    n1.push_attempt(AttemptSummary {
+        attempt: 1,
+        execution_id: ExecutionId::from("exec-1"),
+        status: NodeStatus::Failed,
+        error: Some(AgentError::Process("first failure".to_owned())),
+        started_at: Some(Utc::now()),
+        finished_at: Some(Utc::now()),
+        usage: Some(TokenUsage {
+            input_tokens: 5,
+            output_tokens: 2,
+        }),
+        metadata: BTreeMap::from([("k".to_owned(), json!("v"))]),
+    });
+
+    store
+        .create_run(
+            sample_run(run_id.clone(), WorkflowStatus::Running),
+            vec![n1.clone()],
+            json!({}),
+        )
+        .await
+        .unwrap();
+
+    let listed = store.list_node_executions(&run_id).await.unwrap();
+    assert_eq!(listed, vec![n1.clone()]);
+    let cp = store.load_checkpoint(&run_id).await.unwrap();
+    assert_eq!(cp.nodes.get(&NodeId::new("n1")), Some(&n1));
+
+    let mut updated = n1;
+    updated.attempt = 2;
+    updated.execution_id = ExecutionId::from("exec-2");
+    updated.status = NodeStatus::Completed;
+    updated.rendered_prompt = Some("retried prompt".to_owned());
+    for i in 2..=18u32 {
+        updated.push_attempt(AttemptSummary {
+            attempt: i,
+            execution_id: ExecutionId::from(format!("exec-{i}")),
+            status: NodeStatus::Failed,
+            error: None,
+            started_at: None,
+            finished_at: None,
+            usage: None,
+            metadata: BTreeMap::new(),
+        });
+    }
+    assert_eq!(updated.attempt_history.len(), 16);
+    assert_eq!(updated.attempt_history_dropped, 2);
+
+    store.upsert_node_execution(updated.clone()).await.unwrap();
+
+    let listed_after = store.list_node_executions(&run_id).await.unwrap();
+    assert_eq!(listed_after, vec![updated.clone()]);
+    let cp_after = store.load_checkpoint(&run_id).await.unwrap();
+    assert_eq!(cp_after.nodes.get(&NodeId::new("n1")), Some(&updated));
 }

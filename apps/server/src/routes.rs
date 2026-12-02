@@ -17,7 +17,9 @@ use futures::stream;
 use policy_engine::{ApprovalDecision, AuditCategory, AuditDecision, AuditEvent, AuditSink};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use state_store::{StateError, WorkflowRunId, WorkflowStatus};
+use state_store::{
+    NodeExecutionRecord, StateError, WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
+};
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 use workflow_engine::WorkflowGraph;
@@ -95,6 +97,7 @@ pub fn build_router(state: Arc<ServerState>) -> Router {
         .route("/agents/{agent_id}", delete(delete_agent))
         .route("/workflows", post(submit_workflow))
         .route("/workflows/{run_id}", get(get_workflow))
+        .route("/workflows/{run_id}/record", get(get_workflow_record))
         .route("/workflows/{run_id}/cancel", post(cancel_workflow))
         .route("/goals", post(run_goal))
         .route("/approvals", get(list_approvals))
@@ -564,6 +567,106 @@ async fn get_workflow(
     }
 }
 
+#[derive(Debug)]
+enum CapError {
+    TooLarge,
+    Serialize(String),
+}
+
+struct CappedWriter {
+    buf: Vec<u8>,
+    cap: usize,
+}
+
+impl std::io::Write for CappedWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.buf.len() + data.len() > self.cap {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::OutOfMemory,
+                "serialized record exceeds cap",
+            ));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn serialize_capped<T: Serialize>(value: &T, cap: usize) -> Result<Vec<u8>, CapError> {
+    let mut writer = CappedWriter {
+        buf: Vec::new(),
+        cap,
+    };
+    match serde_json::to_writer(&mut writer, value) {
+        Ok(()) => Ok(writer.buf),
+        Err(error) if error.is_io() => Err(CapError::TooLarge),
+        Err(error) => Err(CapError::Serialize(error.to_string())),
+    }
+}
+
+#[derive(Serialize)]
+struct WorkflowRecordResponse {
+    schema_version: u32,
+    run: WorkflowRunRecord,
+    nodes: Vec<NodeExecutionRecord>,
+    context_snapshot: Value,
+}
+
+async fn get_workflow_record(
+    State(state): State<Arc<ServerState>>,
+    Path(run_id): Path<String>,
+) -> Response {
+    if !state.auth.is_enabled() {
+        return api_error(
+            StatusCode::FORBIDDEN,
+            "workflow record endpoint requires an API token",
+        );
+    }
+    let Ok(_permit) = state.record_permits.try_acquire() else {
+        return api_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many concurrent record builds",
+        );
+    };
+    let checkpoint = match state.store.load_checkpoint(&WorkflowRunId(run_id)).await {
+        Ok(checkpoint) => checkpoint,
+        Err(StateError::NotFound(_)) => {
+            return api_error(StatusCode::NOT_FOUND, "workflow run not found");
+        }
+        Err(error) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
+    };
+    let record = WorkflowRecordResponse {
+        schema_version: 1,
+        run: checkpoint.run,
+        nodes: checkpoint.nodes.into_values().collect(),
+        context_snapshot: checkpoint.context_snapshot,
+    };
+    let body = match serialize_capped(&record, state.config.max_record_bytes) {
+        Ok(body) => body,
+        Err(CapError::TooLarge) => {
+            return api_error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "workflow record exceeds max_record_bytes",
+            );
+        }
+        Err(CapError::Serialize(error)) => {
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, &error);
+        }
+    };
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        body,
+    )
+        .into_response()
+}
+
 async fn cancel_workflow(
     State(state): State<Arc<ServerState>>,
     Path(run_id): Path<String>,
@@ -636,5 +739,32 @@ mod tests {
             approval_error_status("approval request 'a' waiter dropped before decision"),
             StatusCode::GONE
         );
+    }
+}
+
+#[cfg(test)]
+mod record_cap_tests {
+    use super::{serialize_capped, CapError};
+
+    #[test]
+    fn serialize_capped_stops_at_the_limit_without_building_the_whole_body() {
+        let big = serde_json::json!({ "v": "x".repeat(10_000) });
+        assert!(matches!(
+            serialize_capped(&big, 1_000),
+            Err(CapError::TooLarge)
+        ));
+        let bytes = serialize_capped(&serde_json::json!({"a": 1}), 1_000).unwrap();
+        assert_eq!(bytes, br#"{"a":1}"#);
+    }
+
+    #[test]
+    fn serialize_capped_allows_a_body_of_exactly_the_limit() {
+        let value = serde_json::json!({"a": 1});
+        let exact = serde_json::to_vec(&value).unwrap().len();
+        assert!(serialize_capped(&value, exact).is_ok());
+        assert!(matches!(
+            serialize_capped(&value, exact - 1),
+            Err(CapError::TooLarge)
+        ));
     }
 }

@@ -1202,6 +1202,9 @@ async fn crash_recovery_reconciler_exhaustion_and_lease_conflict() {
             error: None,
             started_at: Some(now),
             finished_at: Some(now),
+            rendered_prompt: None,
+            attempt_history: Vec::new(),
+            attempt_history_dropped: 0,
         };
         let node_b = NodeExecutionRecord {
             run_id: run_id.clone(),
@@ -1214,6 +1217,9 @@ async fn crash_recovery_reconciler_exhaustion_and_lease_conflict() {
             error: None,
             started_at: Some(now),
             finished_at: None,
+            rendered_prompt: None,
+            attempt_history: Vec::new(),
+            attempt_history_dropped: 0,
         };
         let ctx_snap = serde_json::json!({
             "a_out": "from-a",
@@ -1673,6 +1679,9 @@ async fn resuming_checkpoint_with_cancelled_node_and_no_failed_node_stays_cancel
                     error: Some(AgentError::Cancelled),
                     started_at: Some(now),
                     finished_at: Some(now),
+                    rendered_prompt: None,
+                    attempt_history: Vec::new(),
+                    attempt_history_dropped: 0,
                 },
                 NodeExecutionRecord {
                     run_id: run_id.clone(),
@@ -1685,6 +1694,9 @@ async fn resuming_checkpoint_with_cancelled_node_and_no_failed_node_stays_cancel
                     error: None,
                     started_at: None,
                     finished_at: None,
+                    rendered_prompt: None,
+                    attempt_history: Vec::new(),
+                    attempt_history_dropped: 0,
                 },
             ],
             serde_json::json!({}),
@@ -2575,6 +2587,9 @@ async fn reconcile_stall_past_lease_ttl_prevents_stale_status_overwrite() {
                 error: None,
                 started_at: Some(now),
                 finished_at: None,
+                rendered_prompt: None,
+                attempt_history: Vec::new(),
+                attempt_history_dropped: 0,
             }],
             serde_json::json!({}),
         )

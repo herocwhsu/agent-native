@@ -183,6 +183,7 @@ pub struct ServerState {
     pub tool_gateway: Option<Arc<ToolGateway>>,
     pub metrics: Arc<Metrics>,
     pub sse_permits: Arc<Semaphore>,
+    pub record_permits: Arc<Semaphore>,
     ready: AtomicBool,
 }
 
@@ -207,6 +208,7 @@ impl ServerState {
         let auth = BearerAuth::new(config.api_token.as_deref());
         Ok(Self {
             sse_permits: Arc::new(Semaphore::new(config.max_sse_subscribers)),
+            record_permits: Arc::new(Semaphore::new(config.max_concurrent_record_builds)),
             config,
             auth,
             runtime,

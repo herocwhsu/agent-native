@@ -236,6 +236,7 @@ impl CommandRunner for RecordingCommandRunner {
                 stdout: String::new(),
                 stderr: String::new(),
                 exit_code: 0,
+                ..Default::default()
             });
         }
 
@@ -929,6 +930,7 @@ fn sandbox_validates_config_strictly() {
         stdout: String::new(),
         stderr: String::new(),
         exit_code: 0,
+        ..Default::default()
     }));
 
     assert!(matches!(
@@ -1050,6 +1052,7 @@ async fn sandbox_builds_hardened_flags_stdin_and_env_allowlist() {
         stdout: "ok\n".to_owned(),
         stderr: String::new(),
         exit_code: 0,
+        ..Default::default()
     }));
     let runner = DockerCommandRunner::try_new(
         SandboxConfig {
@@ -1176,6 +1179,7 @@ async fn sandbox_enforces_mount_canonicalization_traversal_symlink_and_sibling_c
         stdout: String::new(),
         stderr: String::new(),
         exit_code: 0,
+        ..Default::default()
     }));
 
     // Empty allowed_host_roots rejects any cwd mount
@@ -1384,6 +1388,7 @@ async fn sandbox_enforces_timeout_inline_cleanup_and_drop_abort_cleanup() {
             stdout: String::new(),
             stderr: String::new(),
             exit_code: 0,
+            ..Default::default()
         })
         .with_delay(Duration::from_secs(5), true),
     );
@@ -1428,6 +1433,7 @@ async fn sandbox_enforces_timeout_inline_cleanup_and_drop_abort_cleanup() {
             stdout: String::new(),
             stderr: String::new(),
             exit_code: 0,
+            ..Default::default()
         })
         .with_delay(Duration::from_secs(5), false),
     );
@@ -1467,6 +1473,7 @@ async fn sandbox_enforces_timeout_inline_cleanup_and_drop_abort_cleanup() {
             stdout: String::new(),
             stderr: String::new(),
             exit_code: 0,
+            ..Default::default()
         })
         .with_delay(Duration::from_secs(5), false),
     );

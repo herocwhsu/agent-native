@@ -132,6 +132,9 @@ async fn postgres_migrations_coexist_with_apalis_and_execute_crash_resume() {
             error: None,
             started_at: Some(Utc::now()),
             finished_at: None,
+            rendered_prompt: None,
+            attempt_history: Vec::new(),
+            attempt_history_dropped: 0,
         })
         .await
         .unwrap();
@@ -330,6 +333,9 @@ async fn apalis_postgres_worker_executes_and_kills_terminal_jobs() {
                 error: None,
                 started_at: None,
                 finished_at: None,
+                rendered_prompt: None,
+                attempt_history: Vec::new(),
+                attempt_history_dropped: 0,
             }],
             serde_json::json!({}),
         )

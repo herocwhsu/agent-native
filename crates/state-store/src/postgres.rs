@@ -11,8 +11,8 @@ use sqlx::{PgPool, Row};
 use crate::error::StateError;
 use crate::store::{validate_initial_nodes, StateStore};
 use crate::types::{
-    NodeExecutionRecord, NodeId, NodeStatus, WorkflowCheckpoint, WorkflowRunId, WorkflowRunRecord,
-    WorkflowStatus,
+    AttemptSummary, NodeExecutionRecord, NodeId, NodeStatus, WorkflowCheckpoint, WorkflowRunId,
+    WorkflowRunRecord, WorkflowStatus,
 };
 
 #[derive(Clone, Debug)]
@@ -101,13 +101,20 @@ impl StateStore for PostgresStateStore {
             let attempt = i32::try_from(node.attempt).map_err(|e| {
                 StateError::Serialization(format!("attempt out of range for i32: {e}"))
             })?;
+            let attempt_history_dropped =
+                i32::try_from(node.attempt_history_dropped).map_err(|e| {
+                    StateError::Serialization(format!(
+                        "attempt_history_dropped out of range for i32: {e}"
+                    ))
+                })?;
             sqlx::query(
                 r#"
                 INSERT INTO node_executions (
                     run_id, node_id, execution_id, attempt, status,
-                    idempotency_key, output_json, error_json, started_at, finished_at
+                    idempotency_key, output_json, error_json, started_at, finished_at,
+                    rendered_prompt, attempt_history_json, attempt_history_dropped
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
                 "#,
             )
             .bind(node.run_id.as_str())
@@ -120,6 +127,9 @@ impl StateStore for PostgresStateStore {
             .bind(node.error.as_ref().map(Json))
             .bind(node.started_at)
             .bind(node.finished_at)
+            .bind(&node.rendered_prompt)
+            .bind(Json(&node.attempt_history))
+            .bind(attempt_history_dropped)
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx_error)?;
@@ -265,14 +275,21 @@ impl StateStore for PostgresStateStore {
     async fn upsert_node_execution(&self, record: NodeExecutionRecord) -> Result<(), StateError> {
         let attempt = i32::try_from(record.attempt)
             .map_err(|e| StateError::Serialization(format!("attempt out of range for i32: {e}")))?;
+        let attempt_history_dropped =
+            i32::try_from(record.attempt_history_dropped).map_err(|e| {
+                StateError::Serialization(format!(
+                    "attempt_history_dropped out of range for i32: {e}"
+                ))
+            })?;
 
         let res = sqlx::query(
             r#"
             INSERT INTO node_executions (
                 run_id, node_id, execution_id, attempt, status,
-                idempotency_key, output_json, error_json, started_at, finished_at
+                idempotency_key, output_json, error_json, started_at, finished_at,
+                rendered_prompt, attempt_history_json, attempt_history_dropped
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             ON CONFLICT (run_id, node_id) DO UPDATE
             SET execution_id = EXCLUDED.execution_id,
                 attempt = EXCLUDED.attempt,
@@ -281,7 +298,10 @@ impl StateStore for PostgresStateStore {
                 output_json = EXCLUDED.output_json,
                 error_json = EXCLUDED.error_json,
                 started_at = EXCLUDED.started_at,
-                finished_at = EXCLUDED.finished_at
+                finished_at = EXCLUDED.finished_at,
+                rendered_prompt = EXCLUDED.rendered_prompt,
+                attempt_history_json = EXCLUDED.attempt_history_json,
+                attempt_history_dropped = EXCLUDED.attempt_history_dropped
             WHERE node_executions.attempt < EXCLUDED.attempt
                OR (
                    node_executions.attempt = EXCLUDED.attempt
@@ -299,6 +319,9 @@ impl StateStore for PostgresStateStore {
         .bind(record.error.as_ref().map(Json))
         .bind(record.started_at)
         .bind(record.finished_at)
+        .bind(&record.rendered_prompt)
+        .bind(Json(&record.attempt_history))
+        .bind(attempt_history_dropped)
         .execute(&self.pool)
         .await
         .map_err(map_sqlx_error)?;
@@ -332,7 +355,8 @@ impl StateStore for PostgresStateStore {
         let rows = sqlx::query(
             r#"
             SELECT run_id, node_id, execution_id, attempt, status,
-                   idempotency_key, output_json, error_json, started_at, finished_at
+                   idempotency_key, output_json, error_json, started_at, finished_at,
+                   rendered_prompt, attempt_history_json, attempt_history_dropped
             FROM node_executions
             WHERE run_id = $1
             ORDER BY node_id ASC
@@ -401,7 +425,8 @@ impl StateStore for PostgresStateStore {
         let node_rows = sqlx::query(
             r#"
             SELECT run_id, node_id, execution_id, attempt, status,
-                   idempotency_key, output_json, error_json, started_at, finished_at
+                   idempotency_key, output_json, error_json, started_at, finished_at,
+                   rendered_prompt, attempt_history_json, attempt_history_dropped
             FROM node_executions
             WHERE run_id = $1
             ORDER BY node_id ASC
@@ -449,7 +474,8 @@ impl StateStore for PostgresStateStore {
         let rows = sqlx::query(
             r#"
             SELECT run_id, node_id, execution_id, attempt, status,
-                   idempotency_key, output_json, error_json, started_at, finished_at
+                   idempotency_key, output_json, error_json, started_at, finished_at,
+                   rendered_prompt, attempt_history_json, attempt_history_dropped
             FROM node_executions
             WHERE run_id = $1 AND status = $2
             ORDER BY node_id ASC
@@ -530,6 +556,16 @@ fn row_to_node(row: &PgRow) -> Result<NodeExecutionRecord, StateError> {
     let error: Option<Json<AgentError>> = row.try_get("error_json").map_err(map_sqlx_error)?;
     let started_at: Option<DateTime<Utc>> = row.try_get("started_at").map_err(map_sqlx_error)?;
     let finished_at: Option<DateTime<Utc>> = row.try_get("finished_at").map_err(map_sqlx_error)?;
+    let rendered_prompt: Option<String> = row.try_get("rendered_prompt").map_err(map_sqlx_error)?;
+    let attempt_history: Json<Vec<AttemptSummary>> = row
+        .try_get("attempt_history_json")
+        .map_err(map_sqlx_error)?;
+    let attempt_history_dropped_i32: i32 = row
+        .try_get("attempt_history_dropped")
+        .map_err(map_sqlx_error)?;
+    let attempt_history_dropped = u32::try_from(attempt_history_dropped_i32).map_err(|e| {
+        StateError::Serialization(format!("negative attempt_history_dropped in database: {e}"))
+    })?;
 
     Ok(NodeExecutionRecord {
         run_id: WorkflowRunId(run_id),
@@ -542,6 +578,9 @@ fn row_to_node(row: &PgRow) -> Result<NodeExecutionRecord, StateError> {
         error: error.map(|Json(e)| e),
         started_at,
         finished_at,
+        rendered_prompt,
+        attempt_history: attempt_history.0,
+        attempt_history_dropped,
     })
 }
 

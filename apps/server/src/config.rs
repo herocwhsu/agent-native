@@ -24,6 +24,8 @@ pub struct ServerConfig {
     pub max_sse_subscribers: usize,
     pub max_audit_query_limit: usize,
     pub max_tracked_workflows: usize,
+    pub max_record_bytes: usize,
+    pub max_concurrent_record_builds: usize,
 }
 
 impl Default for ServerConfig {
@@ -43,6 +45,8 @@ impl Default for ServerConfig {
             max_sse_subscribers: 128,
             max_audit_query_limit: 500,
             max_tracked_workflows: 4096,
+            max_record_bytes: 32 * 1024 * 1024,
+            max_concurrent_record_builds: 2,
         }
     }
 }
@@ -67,6 +71,11 @@ impl ServerConfig {
             ("max_sse_subscribers", self.max_sse_subscribers),
             ("max_audit_query_limit", self.max_audit_query_limit),
             ("max_tracked_workflows", self.max_tracked_workflows),
+            ("max_record_bytes", self.max_record_bytes),
+            (
+                "max_concurrent_record_builds",
+                self.max_concurrent_record_builds,
+            ),
         ];
         if let Some((name, _)) = limits.iter().find(|(_, value)| *value == 0) {
             return Err(invalid(&format!("{name} must be at least 1")));
@@ -99,6 +108,11 @@ impl fmt::Debug for ServerConfig {
             .field("max_sse_subscribers", &self.max_sse_subscribers)
             .field("max_audit_query_limit", &self.max_audit_query_limit)
             .field("max_tracked_workflows", &self.max_tracked_workflows)
+            .field("max_record_bytes", &self.max_record_bytes)
+            .field(
+                "max_concurrent_record_builds",
+                &self.max_concurrent_record_builds,
+            )
             .finish()
     }
 }
@@ -126,6 +140,8 @@ mod tests {
         assert_eq!(config.bind_addr, "127.0.0.1:8080".parse().unwrap());
         assert_eq!(config.queue_name, "agent_native_workflows");
         assert_eq!(config.max_request_body_bytes, 1_048_576);
+        assert_eq!(config.max_record_bytes, 32 * 1024 * 1024);
+        assert_eq!(config.max_concurrent_record_builds, 2);
         assert!(!config.protect_metrics);
     }
 
@@ -145,6 +161,11 @@ mod tests {
         rejects(|c| c.max_sse_subscribers = 0, "max_sse_subscribers");
         rejects(|c| c.max_audit_query_limit = 0, "max_audit_query_limit");
         rejects(|c| c.max_tracked_workflows = 0, "max_tracked_workflows");
+        rejects(|c| c.max_record_bytes = 0, "max_record_bytes");
+        rejects(
+            |c| c.max_concurrent_record_builds = 0,
+            "max_concurrent_record_builds",
+        );
     }
 
     #[test]
@@ -157,5 +178,7 @@ mod tests {
         assert!(!debug.contains("super-secret-token"));
         assert!(debug.contains("[REDACTED]"));
         assert!(debug.contains("max_tracked_workflows"));
+        assert!(debug.contains("max_record_bytes"));
+        assert!(debug.contains("max_concurrent_record_builds"));
     }
 }

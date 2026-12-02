@@ -8,8 +8,8 @@ use agent_core::{
 use chrono::{Duration as ChronoDuration, SubsecRound, Utc};
 use serde_json::json;
 use state_store::{
-    NodeExecutionRecord, NodeId, NodeStatus, PostgresStateStore, StateError, StateStore,
-    WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
+    AttemptSummary, NodeExecutionRecord, NodeId, NodeStatus, PostgresStateStore, StateError,
+    StateStore, WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
 };
 
 async fn connect_and_migrate() -> Option<PostgresStateStore> {
@@ -59,6 +59,9 @@ fn sample_node(
         error: None,
         started_at: None,
         finished_at: None,
+        rendered_prompt: None,
+        attempt_history: Vec::new(),
+        attempt_history_dropped: 0,
     }
 }
 
@@ -389,4 +392,72 @@ async fn postgres_stale_runs_and_concurrent_node_updates() {
         .nodes
         .values()
         .all(|n| n.status == NodeStatus::Completed && n.attempt == 1));
+}
+
+#[tokio::test]
+async fn postgres_roundtrips_rendered_prompt_and_attempt_history() {
+    let Some(store) = connect_and_migrate().await else {
+        return;
+    };
+
+    let run_id = WorkflowRunId::new();
+    let now = Utc::now().trunc_subsecs(6);
+    let mut initial = sample_node(&run_id, "step-1", 0, NodeStatus::Pending);
+    initial.rendered_prompt = Some("initial prompt".to_owned());
+    initial.push_attempt(AttemptSummary {
+        attempt: 1,
+        execution_id: ExecutionId::from("pg-exec-1"),
+        status: NodeStatus::Failed,
+        error: Some(AgentError::Process("first failure".to_owned())),
+        started_at: Some(now),
+        finished_at: Some(now + ChronoDuration::seconds(1)),
+        usage: Some(TokenUsage {
+            input_tokens: 11,
+            output_tokens: 22,
+        }),
+        metadata: BTreeMap::from([("cost_usd".to_owned(), json!(0.005))]),
+    });
+
+    store
+        .create_run(
+            sample_run(run_id.clone(), WorkflowStatus::Running),
+            vec![initial.clone()],
+            json!({}),
+        )
+        .await
+        .unwrap();
+
+    let listed = store.list_node_executions(&run_id).await.unwrap();
+    assert_eq!(listed, vec![initial.clone()]);
+    let cp = store.load_checkpoint(&run_id).await.unwrap();
+    assert_eq!(cp.nodes.get(&NodeId::new("step-1")), Some(&initial));
+
+    let mut running = initial;
+    running.attempt = 2;
+    running.execution_id = ExecutionId::from("pg-exec-2");
+    running.status = NodeStatus::Running;
+    running.rendered_prompt = Some("retried prompt".to_owned());
+    for i in 2..=18u32 {
+        running.push_attempt(AttemptSummary {
+            attempt: i,
+            execution_id: ExecutionId::from(format!("pg-exec-{i}")),
+            status: NodeStatus::Failed,
+            error: None,
+            started_at: Some(now),
+            finished_at: Some(now),
+            usage: None,
+            metadata: BTreeMap::new(),
+        });
+    }
+    assert_eq!(running.attempt_history.len(), 16);
+    assert_eq!(running.attempt_history_dropped, 2);
+
+    store.upsert_node_execution(running.clone()).await.unwrap();
+
+    let listed_after = store.list_node_executions(&run_id).await.unwrap();
+    assert_eq!(listed_after, vec![running.clone()]);
+    let cp_after = store.load_checkpoint(&run_id).await.unwrap();
+    assert_eq!(cp_after.nodes.get(&NodeId::new("step-1")), Some(&running));
+    let orphaned = store.list_orphaned_running_nodes(&run_id).await.unwrap();
+    assert_eq!(orphaned, vec![running]);
 }

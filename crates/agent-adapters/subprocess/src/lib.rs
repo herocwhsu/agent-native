@@ -2,8 +2,10 @@
 
 mod adapter;
 mod runner;
+mod stream_json;
 
-pub use adapter::{SubprocessAdapter, SubprocessConfig, DEFAULT_GRACE_PERIOD};
+pub use adapter::{OutputFormat, SubprocessAdapter, SubprocessConfig, DEFAULT_GRACE_PERIOD};
 pub use runner::{
     CommandOutput, CommandRunner, CommandSpec, LocalCommandRunner, DEFAULT_MAX_OUTPUT_BYTES,
+    STDOUT_TAIL_MAX_BYTES,
 };

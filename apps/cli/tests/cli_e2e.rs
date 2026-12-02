@@ -785,3 +785,93 @@ async fn workflow_wait_returns_cancelled_error_before_terminal_status() {
     let (result, ()) = tokio::join!(result, trigger);
     assert!(matches!(result, Err(CliError::Cancelled)));
 }
+
+#[tokio::test]
+async fn workflow_record_stdout_and_out_file_permissions_and_symlink_refusal() {
+    let server = spawn_server().await;
+    let directory = tempfile::tempdir().unwrap();
+    let graph_path = write_graph(&directory, "echo");
+    let graph = graph_path.to_string_lossy().into_owned();
+    let run = run_cli(&server, &["workflow", "run", "--file", &graph, "--wait"])
+        .await
+        .unwrap();
+    let run_id = run["run_id"].as_str().unwrap();
+
+    let args = CliArgs::try_parse_from([
+        "agent-native",
+        "--server",
+        &server.url,
+        "--token",
+        "test-token",
+        "workflow",
+        "record",
+        run_id,
+    ])
+    .unwrap();
+    let stdout = execute(args, CancellationToken::new()).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(parsed["schema_version"], 1);
+    assert_eq!(parsed["run"]["run_id"], run_id);
+
+    let out_path = directory.path().join("record.json");
+    let out_str = out_path.to_string_lossy().into_owned();
+    run_cli(&server, &["workflow", "record", run_id, "--out", &out_str])
+        .await
+        .unwrap();
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&out_path).unwrap()).unwrap();
+    assert_eq!(written["run"]["run_id"], run_id);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&out_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    let existing_path = directory.path().join("existing.json");
+    std::fs::write(&existing_path, b"keep-me").unwrap();
+    let existing_str = existing_path.to_string_lossy().into_owned();
+    let err = run_cli(
+        &server,
+        &["workflow", "record", run_id, "--out", &existing_str],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, CliError::Io { .. }),
+        "unexpected error: {err}"
+    );
+    assert_eq!(std::fs::read(&existing_path).unwrap(), b"keep-me");
+
+    #[cfg(unix)]
+    {
+        let link_path = directory.path().join("link.json");
+        std::os::unix::fs::symlink(&existing_path, &link_path).unwrap();
+        let link_str = link_path.to_string_lossy().into_owned();
+        let err = run_cli(&server, &["workflow", "record", run_id, "--out", &link_str])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, CliError::Io { .. }),
+            "unexpected error: {err}"
+        );
+        assert_eq!(std::fs::read(&existing_path).unwrap(), b"keep-me");
+
+        let dangling_link = directory.path().join("dangling.json");
+        let missing_target = directory.path().join("never-created.json");
+        std::os::unix::fs::symlink(&missing_target, &dangling_link).unwrap();
+        let dangling_str = dangling_link.to_string_lossy().into_owned();
+        let err = run_cli(
+            &server,
+            &["workflow", "record", run_id, "--out", &dangling_str],
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, CliError::Io { .. }),
+            "unexpected error: {err}"
+        );
+        assert!(!missing_target.exists());
+    }
+}

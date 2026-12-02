@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use agent_adapter_a2a::A2aAdapterConfig;
 use agent_core::mock::MockAgentAdapter;
-use agent_core::{AgentAdapter, AgentError, AgentId, ExecutionId};
+use agent_core::{
+    AgentAdapter, AgentError, AgentId, AgentResponse, ExecutionId, FinishReason, TokenUsage,
+};
 use agent_native_server::{
     build_router, A2aConnector, ServerConfig, ServerState, WorkflowDispatcher,
 };
@@ -19,7 +21,10 @@ use policy_engine::{
     AuditSink, BudgetTracker, InteractiveApprovalGate, PolicyAction,
 };
 use serde_json::{json, Value};
-use state_store::{InMemoryStateStore, NodeId, StateStore};
+use state_store::{
+    AttemptSummary, InMemoryStateStore, NodeExecutionRecord, NodeId, NodeStatus, StateStore,
+    WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
+};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 use workflow_engine::{WorkflowExecutor, WorkflowExecutorConfig, WorkflowJob, WorkflowJobKind};
@@ -1062,4 +1067,235 @@ async fn a2a_dns_ssrf_block_during_discovery_is_unprocessable_not_bad_gateway() 
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+fn authed_get(uri: &str, token: &str) -> Request<Body> {
+    Request::get(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+async fn insert_completed_run_with_nodes(store: &dyn StateStore, run_id: &str) {
+    let now = chrono::Utc::now();
+    let run_id = WorkflowRunId(run_id.into());
+    let run = WorkflowRunRecord {
+        run_id: run_id.clone(),
+        workflow_name: "record-test".into(),
+        graph_json: graph(2),
+        status: WorkflowStatus::Completed,
+        lease_owner: None,
+        lease_expires_at: None,
+        created_at: now,
+        updated_at: now,
+        error: None,
+    };
+    let exec_b = ExecutionId::new();
+    let node_b = NodeExecutionRecord {
+        run_id: run_id.clone(),
+        node_id: NodeId::new("b-second"),
+        execution_id: exec_b.clone(),
+        attempt: 2,
+        status: NodeStatus::Completed,
+        idempotency_key: "key-b".into(),
+        output: Some(AgentResponse {
+            execution_id: exec_b,
+            output: "b-out".into(),
+            finish_reason: FinishReason::Completed,
+            usage: Some(TokenUsage {
+                input_tokens: 10,
+                output_tokens: 5,
+            }),
+            tool_calls: Vec::new(),
+            metadata: BTreeMap::new(),
+        }),
+        error: None,
+        started_at: Some(now),
+        finished_at: Some(now),
+        rendered_prompt: Some("prompt for b".into()),
+        attempt_history: vec![AttemptSummary {
+            attempt: 1,
+            execution_id: ExecutionId::new(),
+            status: NodeStatus::Failed,
+            error: Some(AgentError::Transport("transient".into())),
+            started_at: Some(now),
+            finished_at: Some(now),
+            usage: None,
+            metadata: BTreeMap::new(),
+        }],
+        attempt_history_dropped: 0,
+    };
+    let exec_a = ExecutionId::new();
+    let node_a = NodeExecutionRecord {
+        run_id: run_id.clone(),
+        node_id: NodeId::new("a-first"),
+        execution_id: exec_a.clone(),
+        attempt: 1,
+        status: NodeStatus::Completed,
+        idempotency_key: "key-a".into(),
+        output: Some(AgentResponse {
+            execution_id: exec_a,
+            output: "a-out".into(),
+            finish_reason: FinishReason::Completed,
+            usage: None,
+            tool_calls: Vec::new(),
+            metadata: BTreeMap::new(),
+        }),
+        error: None,
+        started_at: Some(now),
+        finished_at: Some(now),
+        rendered_prompt: Some("prompt for a".into()),
+        attempt_history: Vec::new(),
+        attempt_history_dropped: 0,
+    };
+    store
+        .create_run(run, vec![node_b, node_a], json!({"secret_input": "val"}))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn workflow_record_returns_snapshot_ordered_by_node_id_and_keeps_status_unchanged() {
+    let state = test_state(ServerConfig {
+        api_token: Some("secret".into()),
+        ..ServerConfig::default()
+    });
+    insert_completed_run_with_nodes(state.store.as_ref(), "run-rec-1").await;
+
+    let (status, record) = call(
+        Arc::clone(&state),
+        authed_get("/api/v1/workflows/run-rec-1/record", "secret"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert_eq!(record["schema_version"], 1);
+    assert_eq!(record["run"]["run_id"], "run-rec-1");
+    assert_eq!(record["run"]["status"], "completed");
+    assert_eq!(record["context_snapshot"]["secret_input"], "val");
+    let nodes = record["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 2);
+    assert_eq!(nodes[0]["node_id"], "a-first");
+    assert_eq!(nodes[0]["rendered_prompt"], "prompt for a");
+    assert_eq!(nodes[1]["node_id"], "b-second");
+    assert_eq!(nodes[1]["rendered_prompt"], "prompt for b");
+    assert_eq!(nodes[1]["attempt_history"].as_array().unwrap().len(), 1);
+    assert_eq!(nodes[1]["attempt_history"][0]["attempt"], 1);
+
+    let (status_code, summary) =
+        call(state, authed_get("/api/v1/workflows/run-rec-1", "secret")).await;
+    assert_eq!(status_code, StatusCode::OK);
+    assert_eq!(summary["run_id"], "run-rec-1");
+    assert!(summary.get("nodes").is_none());
+    assert!(summary.get("context_snapshot").is_none());
+}
+
+#[tokio::test]
+async fn workflow_record_enforces_auth_not_found_size_limit_and_concurrency_cap() {
+    let no_token_state = test_state(ServerConfig::default());
+    insert_completed_run_with_nodes(no_token_state.store.as_ref(), "run-no-token").await;
+    let (status, body) = call(
+        no_token_state,
+        Request::get("/api/v1/workflows/run-no-token/record")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let state = test_state(ServerConfig {
+        api_token: Some("secret".into()),
+        max_concurrent_record_builds: 1,
+        ..ServerConfig::default()
+    });
+    insert_completed_run_with_nodes(state.store.as_ref(), "run-1").await;
+
+    let (status, _) = call(
+        Arc::clone(&state),
+        authed_get("/api/v1/workflows/run-1/record", "wrong"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _) = call(
+        Arc::clone(&state),
+        authed_get("/api/v1/workflows/missing-run/record", "secret"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let permit = state.record_permits.try_acquire().unwrap();
+    let (status, body) = call(
+        Arc::clone(&state),
+        authed_get("/api/v1/workflows/run-1/record", "secret"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    drop(permit);
+
+    let tiny_state = test_state(ServerConfig {
+        api_token: Some("secret".into()),
+        max_record_bytes: 32,
+        ..ServerConfig::default()
+    });
+    insert_completed_run_with_nodes(tiny_state.store.as_ref(), "run-tiny").await;
+    let (status, body) = call(
+        tiny_state,
+        authed_get("/api/v1/workflows/run-tiny/record", "secret"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+}
+
+#[tokio::test]
+async fn workflow_record_returns_partial_record_for_running_run() {
+    let state = test_state(ServerConfig {
+        api_token: Some("secret".into()),
+        ..ServerConfig::default()
+    });
+    let now = chrono::Utc::now();
+    let run_id = WorkflowRunId("run-running".into());
+    state
+        .store
+        .create_run(
+            WorkflowRunRecord {
+                run_id: run_id.clone(),
+                workflow_name: "running".into(),
+                graph_json: graph(1),
+                status: WorkflowStatus::Running,
+                lease_owner: Some("worker-1".into()),
+                lease_expires_at: Some(now),
+                created_at: now,
+                updated_at: now,
+                error: None,
+            },
+            vec![NodeExecutionRecord {
+                run_id,
+                node_id: NodeId::new("step-1"),
+                execution_id: ExecutionId::new(),
+                attempt: 1,
+                status: NodeStatus::Running,
+                idempotency_key: "key-1".into(),
+                output: None,
+                error: None,
+                started_at: Some(now),
+                finished_at: None,
+                rendered_prompt: Some("in-flight prompt".into()),
+                attempt_history: Vec::new(),
+                attempt_history_dropped: 0,
+            }],
+            json!({}),
+        )
+        .await
+        .unwrap();
+
+    let (status, record) = call(
+        state,
+        authed_get("/api/v1/workflows/run-running/record", "secret"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert_eq!(record["run"]["status"], "running");
+    assert_eq!(record["nodes"][0]["status"], "running");
+    assert!(record["nodes"][0]["output"].is_null());
+    assert_eq!(record["nodes"][0]["rendered_prompt"], "in-flight prompt");
 }

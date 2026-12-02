@@ -39,6 +39,15 @@ struct Cli {
     database_url: Option<String>,
     #[arg(long, env = "AGENT_NATIVE_PLANNER_AGENT")]
     planner_agent: Option<String>,
+    #[arg(long, env = "AGENT_NATIVE_NO_FAIL_FAST")]
+    no_fail_fast: bool,
+}
+
+fn build_executor_config(no_fail_fast: bool) -> WorkflowExecutorConfig {
+    WorkflowExecutorConfig {
+        fail_fast: !no_fail_fast,
+        ..WorkflowExecutorConfig::default()
+    }
 }
 
 fn build_server_state(
@@ -97,7 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         register_configured_agents(runtime.as_ref(), parse_agents_config(&source)?).await?;
     }
 
-    let executor_config = WorkflowExecutorConfig::default();
+    let executor_config = build_executor_config(cli.no_fail_fast);
     let (store, dispatcher): (Arc<dyn StateStore>, WorkflowDispatcher) =
         if let Some(database_url) = cli.database_url {
             let postgres = PostgresStateStore::connect(&database_url).await?;
@@ -183,7 +192,7 @@ mod tests {
     use tower::ServiceExt;
     use workflow_engine::{WorkflowExecutor, WorkflowExecutorConfig};
 
-    use super::{build_server_state, Cli};
+    use super::{build_executor_config, build_server_state, Cli};
 
     #[test]
     fn parses_server_flags() {
@@ -210,6 +219,18 @@ mod tests {
         assert!(cli.migrate);
         assert_eq!(cli.agents_config.unwrap().to_str(), Some("agents.json"));
         assert_eq!(cli.planner_agent.as_deref(), Some("planner"));
+        assert!(!cli.no_fail_fast);
+    }
+
+    #[test]
+    fn no_fail_fast_flag_disables_fail_fast_in_executor_config() {
+        let default_cli = Cli::try_parse_from(["agent-native-server"]).unwrap();
+        assert!(!default_cli.no_fail_fast);
+        assert!(build_executor_config(default_cli.no_fail_fast).fail_fast);
+
+        let cli = Cli::try_parse_from(["agent-native-server", "--no-fail-fast"]).unwrap();
+        assert!(cli.no_fail_fast);
+        assert!(!build_executor_config(cli.no_fail_fast).fail_fast);
     }
 
     #[tokio::test]

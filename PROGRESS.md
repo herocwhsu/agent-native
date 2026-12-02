@@ -1,10 +1,18 @@
 # Progress
 
 ## Current state
-All Phases 0–5 (Option B) are complete and squash-merged on `main`. Workspace `./init.sh` passes cleanly across all 19 crates (`306` Rust tests + `8/8` runner checks), and live Docker Postgres tests pass across `state-store`, `workflow-engine`, and `agent-native-worker`.
+Phases 0–5 (Option B) are on `main`. Phase 6 (Run Recording) is implemented on `feat/phase-6-run-recording` (spec `docs/specs/phase-6-run-recording.md`): `./init.sh` passes (334 tests, 8/8 DI runner checks, `test-record-run.sh`). Live Postgres tests were NOT run for Phase 6: no Docker on this host.
 
 ## In flight
-None. Phase 5 (Option B) complete.
+Phase 6 branch review (two fresh reviewers plus agy) and three live `repo-crud` runs scored on the seven evaluation topics. Not yet merged.
+
+## Open items (Phase 6)
+- Postgres paths for `rendered_prompt`, `attempt_history`, `attempt_history_dropped` and migration `0002_node_attempts.sql` are untested against a live database. Run the `AGENTS.md` Postgres command once Docker is available (owner decision 2026-12-02: fix later).
+- Deferred by spec §7: SSE event timestamps/node tags, `GoalRunner` recording, governance wiring for configured subprocess agents (must not trust `agent_reported` usage), OTel/Langfuse export, scoring code, prompt redaction.
+
+## Done (2026-12-02, Phase 6 branch)
+- Spec with dual planning review (inner correctness + inner security; outside review failed on an `agy` model/effort config error, fixed upstream afterwards).
+- `state-store`: `rendered_prompt`, `attempt_history` (max 16), `attempt_history_dropped`, migration `0002`. `workflow-engine`: prompt capped at 1 MiB and kept on every attempt record, failed attempts carried into history, merge failure keeps the response, server `--no-fail-fast`. `subprocess`: `stdout_tail`/`stdout_truncated` and opt-in `claude_stream_json` parsing tagged `agent_reported`. `server`/`cli`: `GET /api/v1/workflows/{id}/record` (403 without token, 413/429 bounds) and `workflow record`. `scripts/eval/record-run.sh` harness with hostile git config hardening; example wrappers scrub the environment.
 
 ## Done (2026-12-01)
 - **Phase 0 & Phase 1 — Agent Execution Kernel (squash-merged to `main` at `b9cc8eb`):**

@@ -62,7 +62,8 @@ pub async fn execute(args: CliArgs, cancel: CancellationToken) -> Result<String,
         Command::Ready => client.get("readyz").await?,
         Command::Agents(command) => execute_agents(&client, command).await?,
         Command::Workflow(command) => {
-            execute_workflow(&client, command, args.timeout_secs, cancel).await?
+            return execute_workflow(&client, command, args.timeout_secs, args.output, cancel)
+                .await;
         }
         Command::Goal(command) => execute_goal(&client, command).await?,
         Command::Approvals(command) => execute_approvals(&client, command).await?,
@@ -121,39 +122,61 @@ async fn execute_workflow(
     client: &CliClient,
     command: &cli::WorkflowCommand,
     timeout_secs: u64,
+    output: OutputFormat,
     cancel: CancellationToken,
-) -> Result<Value, CliError> {
-    match &command.command {
+) -> Result<String, CliError> {
+    let value = match &command.command {
         cli::WorkflowSubcommand::Run(args) => {
             let started = Instant::now();
             let request = read_workflow_request(&args.file, args.context.as_deref())?;
             let submitted = client.post("api/v1/workflows", &request).await?;
             if !args.wait {
-                return Ok(submitted);
+                submitted
+            } else {
+                let run_id = submitted
+                    .get("run_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        CliError::EventStream("workflow response omitted run_id".into())
+                    })?;
+                let timeout = Duration::from_secs(timeout_secs);
+                let remaining = timeout.saturating_sub(started.elapsed());
+                if remaining.is_zero() {
+                    return Err(CliError::Timeout(timeout_secs));
+                }
+                poll_workflow(
+                    client,
+                    run_id,
+                    Duration::from_millis(args.poll_interval_ms.max(50)),
+                    remaining,
+                    timeout_secs,
+                    cancel,
+                )
+                .await?
             }
-            let run_id = submitted
-                .get("run_id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CliError::EventStream("workflow response omitted run_id".into()))?;
-            let timeout = Duration::from_secs(timeout_secs);
-            let remaining = timeout.saturating_sub(started.elapsed());
-            if remaining.is_zero() {
-                return Err(CliError::Timeout(timeout_secs));
-            }
-            poll_workflow(
-                client,
-                run_id,
-                Duration::from_millis(args.poll_interval_ms.max(50)),
-                remaining,
-                timeout_secs,
-                cancel,
-            )
-            .await
         }
         cli::WorkflowSubcommand::Status { run_id } => {
             let request =
                 client.request_segments(Method::GET, &["api", "v1", "workflows", run_id], &[])?;
-            client.send_request(request).await
+            client.send_request(request).await?
+        }
+        cli::WorkflowSubcommand::Record(args) => {
+            let request = client.request_segments(
+                Method::GET,
+                &["api", "v1", "workflows", &args.run_id, "record"],
+                &[],
+            )?;
+            let record = client.send_request(request).await?;
+            return match &args.out {
+                Some(path) => {
+                    write_record_file(path, &record)?;
+                    render_output(
+                        &json!({"status": "ok", "path": path.display().to_string()}),
+                        output,
+                    )
+                }
+                None => Ok(serde_json::to_string_pretty(&record)?),
+            };
         }
         cli::WorkflowSubcommand::Cancel { run_id } => {
             let request = client.request_segments(
@@ -161,9 +184,31 @@ async fn execute_workflow(
                 &["api", "v1", "workflows", run_id, "cancel"],
                 &[],
             )?;
-            client.send_request(request).await
+            client.send_request(request).await?
         }
+    };
+    render_output(&value, output)
+}
+
+fn write_record_file(path: &Path, value: &Value) -> Result<(), CliError> {
+    use std::io::Write;
+    let mut bytes = serde_json::to_vec_pretty(value)?;
+    bytes.push(b'\n');
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
+    let mut file = options.open(path).map_err(|source| CliError::Io {
+        path: path.display().to_string(),
+        source,
+    })?;
+    file.write_all(&bytes).map_err(|source| CliError::Io {
+        path: path.display().to_string(),
+        source,
+    })
 }
 
 async fn poll_workflow(

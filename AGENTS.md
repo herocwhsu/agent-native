@@ -4,9 +4,11 @@
 Run `./init.sh` before and after changes. It is stateless and executes:
 1. `./scripts/cargo-run.sh doctor`
 2. `./scripts/tests/test-cargo-run.sh`
-3. `./scripts/cargo-run.sh fmt --all -- --check`
-4. `./scripts/cargo-run.sh clippy --workspace --all-targets -- -D warnings`
-5. `./scripts/cargo-run.sh test --workspace`
+3. `./scripts/tests/test-record-run.sh`
+4. `./scripts/tests/test-example-wrappers.sh`
+5. `./scripts/cargo-run.sh fmt --all -- --check`
+6. `./scripts/cargo-run.sh clippy --workspace --all-targets -- -D warnings`
+7. `./scripts/cargo-run.sh test --workspace`
 
 For Phase 2 & 5 PostgreSQL integration tests (`state-store`, `workflow-engine`, and `agent-native-worker`):
 ```bash

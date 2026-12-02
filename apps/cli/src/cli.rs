@@ -119,7 +119,15 @@ pub struct WorkflowCommand {
 pub enum WorkflowSubcommand {
     Run(WorkflowRunArgs),
     Status { run_id: String },
+    Record(WorkflowRecordArgs),
     Cancel { run_id: String },
+}
+
+#[derive(Debug, Args)]
+pub struct WorkflowRecordArgs {
+    pub run_id: String,
+    #[arg(long)]
+    pub out: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]

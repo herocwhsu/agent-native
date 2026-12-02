@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use agent_core::{AgentError, AgentResponse, ExecutionId};
+use agent_core::{AgentError, AgentResponse, ExecutionId, TokenUsage};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -183,6 +183,20 @@ pub struct WorkflowRunRecord {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttemptSummary {
+    pub attempt: u32,
+    pub execution_id: ExecutionId,
+    pub status: NodeStatus,
+    pub error: Option<AgentError>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub usage: Option<TokenUsage>,
+    pub metadata: BTreeMap<String, serde_json::Value>,
+}
+
+const MAX_ATTEMPT_HISTORY: usize = 16;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NodeExecutionRecord {
     pub run_id: WorkflowRunId,
     pub node_id: NodeId,
@@ -194,6 +208,34 @@ pub struct NodeExecutionRecord {
     pub error: Option<AgentError>,
     pub started_at: Option<DateTime<Utc>>,
     pub finished_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub rendered_prompt: Option<String>,
+    #[serde(default)]
+    pub attempt_history: Vec<AttemptSummary>,
+    #[serde(default)]
+    pub attempt_history_dropped: u32,
+}
+
+pub fn push_attempt_capped(
+    history: &mut Vec<AttemptSummary>,
+    dropped: &mut u32,
+    summary: AttemptSummary,
+) {
+    while history.len() >= MAX_ATTEMPT_HISTORY {
+        history.remove(0);
+        *dropped = dropped.saturating_add(1);
+    }
+    history.push(summary);
+}
+
+impl NodeExecutionRecord {
+    pub fn push_attempt(&mut self, s: AttemptSummary) {
+        push_attempt_capped(
+            &mut self.attempt_history,
+            &mut self.attempt_history_dropped,
+            s,
+        );
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

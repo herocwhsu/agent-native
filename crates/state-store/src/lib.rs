@@ -11,6 +11,6 @@ pub use memory::InMemoryStateStore;
 pub use postgres::PostgresStateStore;
 pub use store::StateStore;
 pub use types::{
-    NodeExecutionRecord, NodeId, NodeStatus, WorkflowCheckpoint, WorkflowRunId, WorkflowRunRecord,
-    WorkflowStatus,
+    push_attempt_capped, AttemptSummary, NodeExecutionRecord, NodeId, NodeStatus,
+    WorkflowCheckpoint, WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
 };

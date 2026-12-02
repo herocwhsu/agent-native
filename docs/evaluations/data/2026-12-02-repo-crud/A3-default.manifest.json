@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "label": "A3-default",
+  "started_at_epoch": 1796212720,
+  "finished_at_epoch": 1796212781,
+  "cli_exit_code": 0,
+  "timeout_secs": 1500,
+  "run_id": "59aca959-9bee-46f3-ba06-1a2cf99a9c4b",
+  "record_error": null,
+  "agent_native_git_sha": "83e6535b5b43f611b71ade1b0c1022ffab81cb28",
+  "roster_sha256": "668c75bab8a2adee33653aff63ba2e6fadd5d0456c172b1169820b20834bdfed",
+  "wrapper_sha256s": {
+    "code.sh": "e0383b4eedada045c22bbc91e3a8bcaa48a411c1a53c1d85139be38ca54674f1",
+    "plan.sh": "60403dd48048de7a8d468d4b24eca774de6cffda53491d8860192a7043389cb8",
+    "review-claude.sh": "60403dd48048de7a8d468d4b24eca774de6cffda53491d8860192a7043389cb8",
+    "review.sh": "9797d3ac46b3b68c3719fad5b6ad5916fad61a1f9834bac5b3b4123450b0306e",
+    "test.sh": "1eb412332cd0f981535a1dd9e6deb50b68f553f8515f89b097b9fc5d74328b84"
+  },
+  "cli_version": "agent-native 0.1.0",
+  "claude_version": "2.1.334 (Claude Code)",
+  "target_repo_head_sha": "c1844f3d6390e1a9c03e4861212f443dce2c3812"
+}

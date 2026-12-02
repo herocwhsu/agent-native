@@ -1,0 +1,39 @@
+{
+  "agents": [
+    {
+      "kind": "subprocess",
+      "agent_id": "planner",
+      "name": "Claude Planner",
+      "program": "./examples/repo-crud/scripts/plan.sh",
+      "pass_prompt_via_stdin": true,
+      "output_format": "claude_stream_json",
+      "tags": ["plan", "architecture"]
+    },
+    {
+      "kind": "subprocess",
+      "agent_id": "coder",
+      "name": "Claude Coder",
+      "program": "./examples/repo-crud/scripts/code.sh",
+      "pass_prompt_via_stdin": true,
+      "output_format": "claude_stream_json",
+      "tags": ["code", "crud"]
+    },
+    {
+      "kind": "subprocess",
+      "agent_id": "reviewer",
+      "name": "Claude Reviewer",
+      "program": "./examples/repo-crud/scripts/review-claude.sh",
+      "pass_prompt_via_stdin": true,
+      "output_format": "claude_stream_json",
+      "tags": ["review", "security", "correctness"]
+    },
+    {
+      "kind": "subprocess",
+      "agent_id": "tester",
+      "name": "Deterministic Test Runner",
+      "program": "./examples/repo-crud/scripts/test.sh",
+      "pass_prompt_via_stdin": true,
+      "tags": ["test", "deterministic"]
+    }
+  ]
+}

@@ -11,8 +11,17 @@ use agent_core::{
 use tokio_util::sync::CancellationToken;
 
 use crate::runner::{CommandRunner, CommandSpec, LocalCommandRunner, DEFAULT_MAX_OUTPUT_BYTES};
+use crate::stream_json;
 
 pub const DEFAULT_GRACE_PERIOD: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputFormat {
+    #[default]
+    Plain,
+    ClaudeStreamJson,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubprocessConfig {
@@ -25,6 +34,7 @@ pub struct SubprocessConfig {
     pub grace_period: Duration,
     pub pass_prompt_via_stdin: bool,
     pub max_output_bytes: usize,
+    pub output_format: OutputFormat,
     pub tags: Vec<String>,
 }
 
@@ -40,6 +50,7 @@ impl Default for SubprocessConfig {
             grace_period: DEFAULT_GRACE_PERIOD,
             pass_prompt_via_stdin: false,
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
+            output_format: OutputFormat::Plain,
             tags: Vec::new(),
         }
     }
@@ -180,20 +191,37 @@ impl AgentAdapter for SubprocessAdapter {
             .await?;
 
         if output.exit_code != 0 {
-            return Err(AgentError::Process(format!(
-                "exit code {}: {}",
-                output.exit_code, output.stderr
-            )));
+            let reason = match self.config.output_format {
+                OutputFormat::ClaudeStreamJson => {
+                    match stream_json::parse_claude_stream_json(ctx.execution_id.clone(), &output) {
+                        Err(AgentError::Process(msg)) => Some(msg),
+                        _ => None,
+                    }
+                }
+                OutputFormat::Plain => None,
+            };
+            return Err(AgentError::Process(match reason {
+                Some(reason) => format!(
+                    "exit code {}: {} ({reason})",
+                    output.exit_code, output.stderr
+                ),
+                None => format!("exit code {}: {}", output.exit_code, output.stderr),
+            }));
         }
 
-        Ok(AgentResponse {
-            execution_id: ctx.execution_id,
-            output: output.stdout,
-            finish_reason: FinishReason::Completed,
-            usage: None,
-            tool_calls: Vec::new(),
-            metadata: BTreeMap::new(),
-        })
+        match self.config.output_format {
+            OutputFormat::Plain => Ok(AgentResponse {
+                execution_id: ctx.execution_id,
+                output: output.stdout,
+                finish_reason: FinishReason::Completed,
+                usage: None,
+                tool_calls: Vec::new(),
+                metadata: BTreeMap::new(),
+            }),
+            OutputFormat::ClaudeStreamJson => {
+                stream_json::parse_claude_stream_json(ctx.execution_id, &output)
+            }
+        }
     }
 
     async fn cancel(&self, execution_id: &ExecutionId) -> Result<(), AgentError> {

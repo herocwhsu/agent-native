@@ -85,6 +85,33 @@ fn agents_config_defaults_a2a_to_strict_ssrf_policy() {
     assert!(parse_agents_config(r#"{"agents":[],"unexpected":true}"#).is_err());
 }
 
+#[test]
+fn agents_config_parses_subprocess_output_format_and_defaults_to_plain() {
+    let document = parse_agents_config(
+        r#"{
+            "agents": [
+                {"kind":"subprocess","agent_id":"plain-agent","program":"echo"},
+                {"kind":"subprocess","agent_id":"claude-agent","program":"claude","output_format":"claude_stream_json"}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let AgentDefinition::Subprocess(plain) = &document.agents[0] else {
+        panic!("expected Subprocess config");
+    };
+    assert_eq!(
+        plain.output_format,
+        agent_adapter_subprocess::OutputFormat::Plain
+    );
+    let AgentDefinition::Subprocess(claude) = &document.agents[1] else {
+        panic!("expected Subprocess config");
+    };
+    assert_eq!(
+        claude.output_format,
+        agent_adapter_subprocess::OutputFormat::ClaudeStreamJson
+    );
+}
+
 #[derive(Clone, Default)]
 struct RecordingEnqueuer {
     items: Arc<Mutex<Vec<(WorkflowJob, String)>>>,

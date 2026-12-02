@@ -246,6 +246,7 @@ Global CLI flags for `agent-native-cli`:
 | `agent-native-cli agents remove <agent_id>` | `DELETE /api/v1/agents/{agent_id}` | Unregister an agent |
 | `agent-native-cli workflow run --file <graph.json> [--context <ctx.json>] [--wait] [--poll-interval-ms <ms>]` | `POST /api/v1/workflows` | Submit workflow DAG (`--wait` polls status until terminal) |
 | `agent-native-cli workflow status <run_id>` | `GET /api/v1/workflows/{run_id}` | Inspect workflow run state & metadata |
+| `agent-native-cli workflow record <run_id> [--out <file>]` | `GET /api/v1/workflows/{run_id}/record` | Export full workflow run record (prompts, nodes, context; requires server API token) |
 | `agent-native-cli workflow cancel <run_id>` | `POST /api/v1/workflows/{run_id}/cancel` | Cancel an active or unleased pending workflow run |
 | `agent-native-cli goal run --file <goal.json> [--context <ctx.json>]` | `POST /api/v1/goals` | Execute `GoalRunner` plan-execute-replan loop (requires server `--planner-agent`) |
 | `agent-native-cli approvals list` | `GET /api/v1/approvals` | List pending interactive approvals |

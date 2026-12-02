@@ -11,8 +11,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 use context_manager::{ContextConfig, ContextError, ContextManager};
 use serde::{Deserialize, Serialize};
 use state_store::{
-    NodeExecutionRecord, NodeId, NodeStatus, StateError, StateStore, WorkflowCheckpoint,
-    WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
+    push_attempt_capped, AttemptSummary, NodeExecutionRecord, NodeId, NodeStatus, StateError,
+    StateStore, WorkflowCheckpoint, WorkflowRunId, WorkflowRunRecord, WorkflowStatus,
 };
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -30,6 +30,7 @@ pub struct WorkflowExecutorConfig {
     pub retry_orphaned_without_reconciler: bool,
     pub default_retry_policy: RetryPolicy,
     pub context_config: ContextConfig,
+    pub max_rendered_prompt_bytes: usize,
 }
 
 impl Default for WorkflowExecutorConfig {
@@ -42,6 +43,7 @@ impl Default for WorkflowExecutorConfig {
             retry_orphaned_without_reconciler: false,
             default_retry_policy: RetryPolicy::default(),
             context_config: ContextConfig::default(),
+            max_rendered_prompt_bytes: 1024 * 1024,
         }
     }
 }
@@ -76,6 +78,9 @@ struct NodeTaskParams {
     node_id: NodeId,
     agent_id: AgentId,
     rendered_prompt: String,
+    recorded_prompt: String,
+    prev_history: Vec<AttemptSummary>,
+    prev_dropped: u32,
     system_prompt: Option<String>,
     metadata: BTreeMap<String, serde_json::Value>,
     idempotency_key: String,
@@ -105,6 +110,14 @@ enum NodeExecutionResult {
 }
 
 struct NodeTaskOutcome {
+    node_id: NodeId,
+    result: NodeExecutionResult,
+    attempt_history: Vec<AttemptSummary>,
+    attempt_history_dropped: u32,
+    started_at: Option<DateTime<Utc>>,
+}
+
+struct WorkerOutcome {
     node_id: NodeId,
     result: NodeExecutionResult,
 }
@@ -383,6 +396,9 @@ pub(crate) fn initial_node_records(
             error: None,
             started_at: None,
             finished_at: None,
+            rendered_prompt: None,
+            attempt_history: Vec::new(),
+            attempt_history_dropped: 0,
         })
         .collect()
 }
@@ -432,12 +448,66 @@ fn terminal_result_from_checkpoint(
     }
 }
 
-async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
+fn record_crashed_attempt(orphan: &mut NodeExecutionRecord) {
+    let summary = AttemptSummary {
+        attempt: orphan.attempt,
+        execution_id: orphan.execution_id.clone(),
+        status: NodeStatus::Failed,
+        error: Some(AgentError::Internal(
+            "interrupted: orphaned running attempt recovered after crash".into(),
+        )),
+        started_at: orphan.started_at,
+        finished_at: Some(Utc::now()),
+        usage: None,
+        metadata: BTreeMap::new(),
+    };
+    orphan.push_attempt(summary);
+}
+
+fn truncate_recorded_prompt(prompt: &str, max_bytes: usize) -> String {
+    if prompt.len() <= max_bytes {
+        return prompt.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !prompt.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!(
+        "{}…[truncated {} bytes]",
+        &prompt[..end],
+        prompt.len() - end
+    )
+}
+
+async fn run_node_worker(mut params: NodeTaskParams) -> NodeTaskOutcome {
+    let mut history = std::mem::take(&mut params.prev_history);
+    let mut dropped = params.prev_dropped;
+    let mut started_at = None;
+    let WorkerOutcome { node_id, result } =
+        run_node_attempts(params, &mut history, &mut dropped, &mut started_at).await;
+    NodeTaskOutcome {
+        node_id,
+        result,
+        attempt_history: history,
+        attempt_history_dropped: dropped,
+        started_at,
+    }
+}
+
+async fn run_node_attempts(
+    params: NodeTaskParams,
+    history: &mut Vec<AttemptSummary>,
+    dropped: &mut u32,
+    latest_started_at: &mut Option<DateTime<Utc>>,
+) -> WorkerOutcome {
     let NodeTaskParams {
         run_id,
         node_id,
         agent_id,
         rendered_prompt,
+        recorded_prompt,
+        prev_history: _,
+        prev_dropped: _,
         system_prompt,
         metadata,
         idempotency_key,
@@ -453,7 +523,7 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
     } = params;
 
     if prev_attempt >= policy.max_attempts {
-        return NodeTaskOutcome {
+        return WorkerOutcome {
             node_id,
             result: NodeExecutionResult::AgentFailed {
                 attempt: prev_attempt,
@@ -465,17 +535,18 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
 
     let mut latest_attempt = prev_attempt;
     let mut latest_execution_id = prev_execution_id;
+    let mut failed_prev: Option<AttemptSummary> = None;
 
     for attempt in (prev_attempt + 1)..=policy.max_attempts {
         if lease_lost_token.is_cancelled() {
             let msg = format!("run lease lost before attempt {attempt} for node {node_id}");
-            return NodeTaskOutcome {
+            return WorkerOutcome {
                 node_id,
                 result: NodeExecutionResult::StateFailed(StateError::Conflict(msg)),
             };
         }
         if run_token.is_cancelled() {
-            return NodeTaskOutcome {
+            return WorkerOutcome {
                 node_id,
                 result: NodeExecutionResult::AgentFailed {
                     attempt: latest_attempt,
@@ -484,8 +555,13 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
                 },
             };
         }
+        if let Some(summary) = failed_prev.take() {
+            push_attempt_capped(history, dropped, summary);
+        }
 
         let execution_id = ExecutionId::new();
+        let attempt_started_at = Utc::now();
+        *latest_started_at = Some(attempt_started_at);
         let running_rec = NodeExecutionRecord {
             run_id: run_id.clone(),
             node_id: node_id.clone(),
@@ -495,11 +571,14 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
             idempotency_key: idempotency_key.clone(),
             output: None,
             error: None,
-            started_at: Some(Utc::now()),
+            started_at: Some(attempt_started_at),
             finished_at: None,
+            rendered_prompt: Some(recorded_prompt.clone()),
+            attempt_history: history.clone(),
+            attempt_history_dropped: *dropped,
         };
         if let Err(err) = store.upsert_node_execution(running_rec).await {
-            return NodeTaskOutcome {
+            return WorkerOutcome {
                 node_id,
                 result: NodeExecutionResult::StateFailed(err),
             };
@@ -524,7 +603,7 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
             .await
         {
             Ok(resp) => {
-                return NodeTaskOutcome {
+                return WorkerOutcome {
                     node_id,
                     result: NodeExecutionResult::Completed {
                         attempt,
@@ -537,12 +616,22 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
                 if !run_token.is_cancelled()
                     && policy.should_retry(attempt, &err, confirms_remote_cancel)
                 {
+                    failed_prev = Some(AttemptSummary {
+                        attempt,
+                        execution_id: execution_id.clone(),
+                        status: NodeStatus::Failed,
+                        error: Some(err.clone()),
+                        started_at: Some(attempt_started_at),
+                        finished_at: Some(Utc::now()),
+                        usage: None,
+                        metadata: BTreeMap::new(),
+                    });
                     let backoff = policy.backoff_for_attempt(attempt);
                     if !backoff.is_zero() {
                         tokio::select! {
                             biased;
                             _ = run_token.cancelled() => {
-                                return NodeTaskOutcome {
+                                return WorkerOutcome {
                                     node_id,
                                     result: NodeExecutionResult::AgentFailed {
                                         attempt,
@@ -554,7 +643,7 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
                             _ = tokio::time::sleep(backoff) => {}
                         }
                     } else if run_token.is_cancelled() {
-                        return NodeTaskOutcome {
+                        return WorkerOutcome {
                             node_id,
                             result: NodeExecutionResult::AgentFailed {
                                 attempt,
@@ -565,7 +654,7 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
                     }
                     continue;
                 }
-                return NodeTaskOutcome {
+                return WorkerOutcome {
                     node_id,
                     result: NodeExecutionResult::AgentFailed {
                         attempt,
@@ -577,7 +666,7 @@ async fn run_node_worker(params: NodeTaskParams) -> NodeTaskOutcome {
         }
     }
 
-    NodeTaskOutcome {
+    WorkerOutcome {
         node_id,
         result: NodeExecutionResult::AgentFailed {
             attempt: latest_attempt,
@@ -819,6 +908,7 @@ impl WorkflowExecutor {
                                 ));
                                 orphan.finished_at = Some(Utc::now());
                             } else {
+                                record_crashed_attempt(&mut orphan);
                                 orphan.status = NodeStatus::Pending;
                                 orphan.error = None;
                                 orphan.finished_at = None;
@@ -845,6 +935,7 @@ impl WorkflowExecutor {
                     if self.config.retry_orphaned_without_reconciler
                         && orphan.attempt < policy.max_attempts
                     {
+                        record_crashed_attempt(&mut orphan);
                         orphan.status = NodeStatus::Pending;
                         orphan.error = None;
                         orphan.finished_at = None;
@@ -1155,11 +1246,18 @@ impl WorkflowExecutor {
                         .map(|a| a.capabilities().confirms_remote_cancel)
                         .unwrap_or(false);
 
+                    let recorded_prompt = truncate_recorded_prompt(
+                        &rendered_prompt,
+                        self.config.max_rendered_prompt_bytes,
+                    );
                     let params = NodeTaskParams {
                         run_id: run_id.clone(),
                         node_id: node_id.clone(),
                         agent_id: spec.agent_id.clone(),
                         rendered_prompt,
+                        recorded_prompt: recorded_prompt.clone(),
+                        prev_history: rec.attempt_history.clone(),
+                        prev_dropped: rec.attempt_history_dropped,
                         system_prompt: spec.system_prompt.clone(),
                         metadata: spec.metadata.clone(),
                         idempotency_key: rec.idempotency_key.clone(),
@@ -1174,6 +1272,9 @@ impl WorkflowExecutor {
                         lease_lost_token: lease_guard.lease_lost_token.clone(),
                     };
 
+                    if let Some(entry) = records_map.get_mut(&node_id) {
+                        entry.rendered_prompt = Some(recorded_prompt);
+                    }
                     in_flight.insert(node_id.clone());
                     let abort_handle = join_set.spawn(run_node_worker(params));
                     task_to_node.insert(abort_handle.id(), node_id);
@@ -1219,6 +1320,9 @@ impl WorkflowExecutor {
             match joined {
                 Ok(outcome) => {
                     let node_id = outcome.node_id;
+                    let attempt_history = outcome.attempt_history;
+                    let attempt_history_dropped = outcome.attempt_history_dropped;
+                    let attempt_started_at = outcome.started_at;
                     in_flight.remove(&node_id);
                     task_to_node.retain(|_, nid| nid != &node_id);
 
@@ -1255,10 +1359,15 @@ impl WorkflowExecutor {
                                     attempt,
                                     status: NodeStatus::Failed,
                                     idempotency_key: prev_rec.idempotency_key.clone(),
-                                    output: None,
+                                    output: Some(resp.clone()),
                                     error: Some(err.clone()),
-                                    started_at: prev_rec.started_at.or_else(|| Some(Utc::now())),
+                                    started_at: attempt_started_at
+                                        .or(prev_rec.started_at)
+                                        .or_else(|| Some(Utc::now())),
                                     finished_at: Some(Utc::now()),
+                                    rendered_prompt: prev_rec.rendered_prompt.clone(),
+                                    attempt_history: attempt_history.clone(),
+                                    attempt_history_dropped,
                                 };
                                 check_lease_or_drain(lease_guard, &mut join_set, &run_token)
                                     .await?;
@@ -1321,8 +1430,13 @@ impl WorkflowExecutor {
                                 idempotency_key: prev_rec.idempotency_key.clone(),
                                 output: Some(resp.clone()),
                                 error: None,
-                                started_at: prev_rec.started_at.or_else(|| Some(Utc::now())),
+                                started_at: attempt_started_at
+                                    .or(prev_rec.started_at)
+                                    .or_else(|| Some(Utc::now())),
                                 finished_at: Some(Utc::now()),
+                                rendered_prompt: prev_rec.rendered_prompt.clone(),
+                                attempt_history: attempt_history.clone(),
+                                attempt_history_dropped,
                             };
                             check_lease_or_drain(lease_guard, &mut join_set, &run_token).await?;
                             if let Err(state_err) = self
@@ -1390,8 +1504,13 @@ impl WorkflowExecutor {
                                 idempotency_key: prev_rec.idempotency_key.clone(),
                                 output: None,
                                 error: Some(err.clone()),
-                                started_at: prev_rec.started_at.or_else(|| Some(Utc::now())),
+                                started_at: attempt_started_at
+                                    .or(prev_rec.started_at)
+                                    .or_else(|| Some(Utc::now())),
                                 finished_at: Some(Utc::now()),
+                                rendered_prompt: prev_rec.rendered_prompt.clone(),
+                                attempt_history: attempt_history.clone(),
+                                attempt_history_dropped,
                             };
                             check_lease_or_drain(lease_guard, &mut join_set, &run_token).await?;
                             if let Err(state_err) =
