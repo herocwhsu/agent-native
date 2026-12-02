@@ -37,6 +37,9 @@ Always invoke Cargo through `./scripts/cargo-run.sh` (never raw `cargo` or `dock
 - Phase 3 (`Agent Native Planning`):
   - `crates/workflow-evaluator`: `GoalSpec`, `PlanConstraints`, `GoalEvaluator`, `CriteriaEvaluator`, `AgentGoalEvaluator`, `CompositeEvaluator`, bounded JSON extractor & prompt delimiter escaping
   - `crates/workflow-planner`: `AgentRequirement`, `AgentMatcher` capability discovery & policy/context enforcement, `AgentWorkflowPlanner`, `StaticWorkflowPlanner`, bounded `GoalRunner` replanner
+- Phase 4 (`Governance & Sandbox`):
+  - `crates/policy-engine`: fail-closed `PolicyEngine`, `InteractiveApprovalGate`/`StaticApprovalGate`, atomic `BudgetTracker`, `JsonlAuditSink`/`InMemoryAuditSink`, `GovernedAgentAdapter` decorator
+  - `crates/tool-gateway`: `ToolGateway` (permissions, approvals, semaphore, strict output truncation) & hardened `DockerCommandRunner` (`CommandRunner` DI sandbox)
 
 ## Conventions
 - Keep edits scoped to your assigned crate; do not modify root `Cargo.toml` during parallel waves.

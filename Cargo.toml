@@ -14,6 +14,8 @@ members = [
     "crates/workflow-engine",
     "crates/workflow-evaluator",
     "crates/workflow-planner",
+    "crates/policy-engine",
+    "crates/tool-gateway",
 ]
 
 [workspace.package]
@@ -55,3 +57,4 @@ state-store = { path = "crates/state-store" }
 context-manager = { path = "crates/context-manager" }
 workflow-engine = { path = "crates/workflow-engine" }
 workflow-evaluator = { path = "crates/workflow-evaluator" }
+policy-engine = { path = "crates/policy-engine" }

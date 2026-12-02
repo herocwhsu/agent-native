@@ -1654,6 +1654,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "policy-engine"
+version = "0.1.0"
+dependencies = [
+ "agent-core",
+ "agent-runtime",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "state-store",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "workflow-engine",
+]
+
+[[package]]
 name = "potential_utf"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2897,6 +2917,25 @@ name = "toml_write"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
+
+[[package]]
+name = "tool-gateway"
+version = "0.1.0"
+dependencies = [
+ "agent-adapter-subprocess",
+ "agent-core",
+ "async-trait",
+ "chrono",
+ "policy-engine",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
 
 [[package]]
 name = "tower"

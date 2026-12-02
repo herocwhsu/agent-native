@@ -1,10 +1,10 @@
 # Progress
 
 ## Current state
-Phase 3 (Agent Native Planning — Option B) is squash-merged on `main` (`b9cc8eb` -> `7adb7f4` -> Phase 3 squash commit). Ready for Phase 4 planning.
+Phase 4 (Governance & Sandbox — Option B) is squash-merged on `main` (`f3d29cd` -> Phase 4 squash commit). Ready for Phase 5 planning.
 
 ## In flight
-None. Ready for Phase 4 planning.
+None. Ready for Phase 5 planning.
 
 ## Done (2026-12-01)
 - **Phase 0 & Phase 1 — Agent Execution Kernel (squash-merged to `main` at `b9cc8eb`):**
@@ -16,11 +16,16 @@ None. Ready for Phase 4 planning.
   - **`crates/context-manager`:** Implemented `ContextManager` with key/value scopes, single-pass JSON-safe `{{key}}` template rendering, snapshot byte-size caps, and snapshot/restore (`12/12` tests).
   - **`crates/workflow-engine`:** Implemented `WorkflowGraph` (`petgraph::stable_graph::StableDiGraph`), `RetryPolicy`, `WorkflowExecutor` (checkpointed crash/orphan recovery, `Reconciler` hooks, `fail_fast` & `fail_slow` cascade skips, `LeaseGuard` heartbeat TTL fencing & sibling preservation across transient `StateError`), and `apalis` / `apalis-postgres` durable job worker integration (`24/24` tests: `22` in-memory/unit + `2` Postgres).
   - **Reviews & Verification:** Completed Wave 2.1/2.2 reviews, whole-branch Phase 2 review (2 inner `research` reviewers + 1 outside `claude-kiro` reviewer via `outside-agent.sh --rubric`), consolidated TDD fix commit (`cfc8fd9`), and `Approved` scoped re-review (`04288e96`). Verified green with `./init.sh` (exit 0: `8/8` DI runner tests, `fmt --check` clean, `clippy --workspace --all-targets -- -D warnings` 0 warnings, `150/150` workspace tests across 11 crates), live Docker Postgres (`DATABASE_URL=postgres://agent_native:agent_native@127.0.0.1:54329/agent_native ./scripts/cargo-run.sh test -p state-store -p workflow-engine`, exit 0: `state-store` `15/15` + `workflow-engine` `24/24`), and `CARGO_RUNNER=docker ./scripts/cargo-run.sh doctor` (exit 0).
-- **Phase 3 — Agent Native Planning (Option B, squash-merged to `main`):**
+- **Phase 3 — Agent Native Planning (Option B, squash-merged to `main` at `f3d29cd`):**
   - **Spec:** Authored `docs/specs/phase-3-agent-native-planning.md` with dual planning review (inner `research` `0106b2ed` + outside `claude-kiro` `task-779`), resolving shared executor runtime/context ownership, hard clamps, strict wire schemas, and cancellation contracts prior to coding.
   - **`crates/workflow-evaluator`:** Implemented `GoalSpec`, `PlanConstraints`, `EvaluationContext`, `EvaluationVerdict` (`#[serde(deny_unknown_fields)]`), `GoalEvaluator` trait, `CriteriaEvaluator`, `AgentGoalEvaluator` (prompt-safe untrusted delimiters, `allowed_context_keys` snapshot filtering scoped to executed nodes, bounded retries), `CompositeEvaluator`, and bounded JSON extractor (`11/11` tests).
   - **`crates/workflow-planner`:** Implemented `AgentRequirement`, `AgentMatcher` (multi-tag exact capability matching, deterministic `max_concurrency` load spreading, unconditional planner/evaluator worker exclusion, retry/timeout policy ceilings, secret key checks), `AgentWorkflowPlanner`, `StaticWorkflowPlanner`, and `GoalRunner` (unified `WorkflowExecutor` + `AgentRuntime` + `ContextConfig`, bounded replanning, `prior_iteration` isolation, bounded cancel drain) (`26/26` tests incl. `SubprocessAdapter` tempdir E2E).
   - **Reviews & Verification:** Dual whole-branch review (inner `c60b4db1` Approved, inner `3d4ff3c1` Changes Requested, outside `claude-kiro` `task-818` CONDITIONAL), TDD fixes (`1630428`), scoped re-review (`83e0b3fe`) finding 1 remaining snapshot-prefix leak fixed via TDD (`c12b317`). Verified green with `./init.sh` (exit 0: `8/8` DI runner tests, `fmt --check` clean, `clippy --workspace --all-targets -- -D warnings` 0 warnings, `187/187` workspace tests across 13 crates).
+- **Phase 4 — Governance & Sandbox (2026-12-02, Option B, squash-merged to `main`):**
+  - **Spec:** Authored `docs/specs/phase-4-governance-sandbox.md` with dual planning review (inner `research` `33460ae9` + outside `claude-kiro` `task-1008`), resolving `action_kind` rule isolation, approval/supervisor timeout races, zero-estimate budget limits, JSONL durability, and sandbox flag/mount/env hardening before implementation.
+  - **`crates/policy-engine`:** Implemented `PolicyEngine` (`Deny > RequireApproval > Allow > default Deny`, `PolicyActionKind` scoping), `InteractiveApprovalGate`/`StaticApprovalGate`, atomic `BudgetTracker` (`u128` micro-USD `CostModel`, `try_reserve_agent`/`try_reserve_tool`, RAII `BudgetReservation`), `JsonlAuditSink` (`0o600` chmod, `sync_data`, truncated-tail recovery & monotonic `seq` continuity across restarts)/`InMemoryAuditSink`, and `GovernedAgentAdapter` decorator (payload-bound/TTL/bounded approval cache, non-retryable rejections, `CompletionAuditGuard`, direct `cancel`) (`14/14` tests).
+  - **`crates/tool-gateway`:** Implemented `ToolGateway` (trusted caller identity, denylist > allowlist, `PolicyEngine` + `ApprovalGate`, semaphore concurrency bounded within `spec.timeout`, hard `to_vec <= max_output_bytes` output truncation, redacted audit details) and `DockerCommandRunner` (`CommandRunner` DI sandbox with `--network none`, `--read-only`, `--tmpfs`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--user 65534:65534`, `-i` on stdin, canonicalized component-wise `--mount`, `-e KEY` env passing, timeout & RAII `ContainerCleanupGuard`) (`9/9` tests).
+  - **Reviews & Verification:** Dual whole-branch review (inner `165284bc` Approved, inner `56fdc9fc` Approved, outside `claude-kiro` `task-1045` CONDITIONAL), TDD fixes delegated to outside implementer (`task-1076`, `claude-kiro`, commit `b40819d`), and `Approved` scoped re-review (`7d930591`). Verified green with `./init.sh` (exit 0: `8/8` DI runner tests, `fmt --check` clean, `clippy --workspace --all-targets -- -D warnings` 0 warnings, `210/210` workspace tests across 15 crates) and `CARGO_RUNNER=docker ./scripts/cargo-run.sh doctor` (exit 0).
 
 ## Open minor / deferred items
 - `crates/agent-adapters/http/src/adapter.rs`: `HttpAdapterConfig::request_timeout` applies separately to unary `.send()` and response body reading (effective unary bound up to `2 * request_timeout`).
@@ -30,7 +35,7 @@ None. Ready for Phase 4 planning.
 
 ## Standing decisions
 - **Architecture:** Option B (Tokio + Apalis + Rig + custom Agent Adapters + ACP/A2A/MCP + PostgreSQL + Axum).
-- **Subagent policy:** Both inner (`agy`) and outside (`claude-kiro` / `codex-kiro`) subagents are used for planning review and whole-branch code review; concurrency cap <= 3.
+- **Subagent policy (updated 2026-12-02):** Use outside subagents (`~/.agent-skills-setup/outside-agent.sh run --purpose delegate --allow-edits --timeout 1200 --from gemini`) for implementation waves starting with Phase 4 fixes and Phase 5; keep both inner (`agy`) and outside (`claude-kiro` / `codex-kiro`) subagents for planning review and whole-branch code review; concurrency cap <= 3.
 - **Toolchain DI:** `scripts/cargo-run.sh` injects `scripts/runners/rustup.sh` (default) or `scripts/runners/docker.sh`, driven by `rust-toolchain.toml` and invoked by stateless `./init.sh`.
 - **Runtime DI:** `SubprocessAdapter` accepts `Arc<dyn CommandRunner>` (`LocalCommandRunner` default).
 - **Phase 2 DAG & Queue:** Use `petgraph::stable_graph::StableDiGraph` + `WorkflowExecutor` for runtime-dynamic, JSON-serializable, checkpointed DAGs (ready for Phase 3 dynamic planning/replanning) rather than `apalis-workflow`'s compile-time tuple DAGs, with `apalis` / `apalis-postgres` handling durable job queuing and worker dispatch.
