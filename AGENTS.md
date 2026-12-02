@@ -34,6 +34,9 @@ Always invoke Cargo through `./scripts/cargo-run.sh` (never raw `cargo` or `dock
   - `crates/state-store`: `StateStore` trait, `InMemoryStateStore`, `PostgresStateStore` (`sqlx` + migrations), checkpoint & orphan recovery queries
   - `crates/context-manager`: `ContextManager` key/value scope, template rendering, byte-size caps, snapshot/restore
   - `crates/workflow-engine`: `WorkflowGraph` (Petgraph DAG), `RetryPolicy`, `WorkflowExecutor`, `apalis` / `apalis-postgres` job worker
+- Phase 3 (`Agent Native Planning`):
+  - `crates/workflow-evaluator`: `GoalSpec`, `PlanConstraints`, `GoalEvaluator`, `CriteriaEvaluator`, `AgentGoalEvaluator`, `CompositeEvaluator`, bounded JSON extractor & prompt delimiter escaping
+  - `crates/workflow-planner`: `AgentRequirement`, `AgentMatcher` capability discovery & policy/context enforcement, `AgentWorkflowPlanner`, `StaticWorkflowPlanner`, bounded `GoalRunner` replanner
 
 ## Conventions
 - Keep edits scoped to your assigned crate; do not modify root `Cargo.toml` during parallel waves.

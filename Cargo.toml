@@ -12,6 +12,8 @@ members = [
     "crates/state-store",
     "crates/context-manager",
     "crates/workflow-engine",
+    "crates/workflow-evaluator",
+    "crates/workflow-planner",
 ]
 
 [workspace.package]
@@ -51,3 +53,5 @@ agent-adapter-http = { path = "crates/agent-adapters/http" }
 agent-adapter-rig = { path = "crates/agent-adapters/rig" }
 state-store = { path = "crates/state-store" }
 context-manager = { path = "crates/context-manager" }
+workflow-engine = { path = "crates/workflow-engine" }
+workflow-evaluator = { path = "crates/workflow-evaluator" }
