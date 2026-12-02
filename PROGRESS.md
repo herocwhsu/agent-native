@@ -1,10 +1,10 @@
 # Progress
 
 ## Current state
-Phase 4 (Governance & Sandbox — Option B) is squash-merged on `main` (`f3d29cd` -> Phase 4 squash commit). Ready for Phase 5 planning.
+All Phases 0–5 (Option B) are complete and squash-merged on `main`. Workspace `./init.sh` passes cleanly across all 19 crates (`306` Rust tests + `8/8` runner checks), and live Docker Postgres tests pass across `state-store`, `workflow-engine`, and `agent-native-worker`.
 
 ## In flight
-None. Ready for Phase 5 planning.
+None. Phase 5 (Option B) complete.
 
 ## Done (2026-12-01)
 - **Phase 0 & Phase 1 — Agent Execution Kernel (squash-merged to `main` at `b9cc8eb`):**
@@ -26,12 +26,18 @@ None. Ready for Phase 5 planning.
   - **`crates/policy-engine`:** Implemented `PolicyEngine` (`Deny > RequireApproval > Allow > default Deny`, `PolicyActionKind` scoping), `InteractiveApprovalGate`/`StaticApprovalGate`, atomic `BudgetTracker` (`u128` micro-USD `CostModel`, `try_reserve_agent`/`try_reserve_tool`, RAII `BudgetReservation`), `JsonlAuditSink` (`0o600` chmod, `sync_data`, truncated-tail recovery & monotonic `seq` continuity across restarts)/`InMemoryAuditSink`, and `GovernedAgentAdapter` decorator (payload-bound/TTL/bounded approval cache, non-retryable rejections, `CompletionAuditGuard`, direct `cancel`) (`14/14` tests).
   - **`crates/tool-gateway`:** Implemented `ToolGateway` (trusted caller identity, denylist > allowlist, `PolicyEngine` + `ApprovalGate`, semaphore concurrency bounded within `spec.timeout`, hard `to_vec <= max_output_bytes` output truncation, redacted audit details) and `DockerCommandRunner` (`CommandRunner` DI sandbox with `--network none`, `--read-only`, `--tmpfs`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--user 65534:65534`, `-i` on stdin, canonicalized component-wise `--mount`, `-e KEY` env passing, timeout & RAII `ContainerCleanupGuard`) (`9/9` tests).
   - **Reviews & Verification:** Dual whole-branch review (inner `165284bc` Approved, inner `56fdc9fc` Approved, outside `claude-kiro` `task-1045` CONDITIONAL), TDD fixes delegated to outside implementer (`task-1076`, `claude-kiro`, commit `b40819d`), and `Approved` scoped re-review (`7d930591`). Verified green with `./init.sh` (exit 0: `8/8` DI runner tests, `fmt --check` clean, `clippy --workspace --all-targets -- -D warnings` 0 warnings, `210/210` workspace tests across 15 crates) and `CARGO_RUNNER=docker ./scripts/cargo-run.sh doctor` (exit 0).
+- **Phase 5 — Agent Platform (2026-12-02, Option B, squash-merged to `main`):**
+  - **Spec:** Authored `docs/specs/phase-5-agent-platform.md` with dual planning review (inner `research` `9a898912` + outside `claude-kiro` `task-1177`), pinning A2A v0.1 protocol, `SsrfDnsResolver` DNS pinning, `DrainAndRelease` vs `CancelInFlight` Apalis shutdown ordering, SHA-256 constant-time Bearer auth, and XSS/CSP dashboard bounds before Wave 5.1.
+  - **`crates/agent-adapters/a2a` (`agent-adapter-a2a`):** Implemented A2A v0.1 remote adapter (`/.well-known/agent.json`, `tasks/send`, `tasks/sendSubscribe` SSE, `tasks/get` polling, `tasks/cancel`), `SsrfDnsResolver` DNS pinning, `.no_proxy()`, `Policy::custom` redirect validation, cross-origin header stripping, bounded FIFO cancel queues (`MAX_PENDING_REMOTE_CANCELS = 1024`), and chunked RPC/SSE payload caps (`37` tests: `2` unit + `22` `a2a_adapter` + `13` `config_ssrf`).
+  - **`apps/worker` (`agent-native-worker`) + `workflow_engine::prepare_pending_run`:** Implemented distributed Apalis worker (`MemoryStorage` & `PostgresStorage` + `Pubsub`), `PollSemaphore` readiness backpressure, `DrainAndRelease` (synchronous lease release without marking `Cancelled`) vs `CancelInFlight`, `Monitor::shutdown_timeout > drain_timeout + 5s`, and resilient `StaleRunSweeper` retiring Phase 2's deferred `list_stale_runs` item (`13` tests: `10` offline + `3` live Postgres).
+  - **`apps/server` (`agent-native-server` + `static/dashboard.html`):** Implemented Axum control-plane API (`/healthz`, `/readyz`, `/metrics` Prometheus, `/api/v1/{agents,workflows,goals,approvals,budget,audit,events/stream}`), SHA-256 + `subtle::ConstantTimeEq` Bearer auth, `413` body limits, graph node/edge bounds, `ActiveRuns` capacity guard (`429`), SSE subscriber semaphore (`503`), default governance + optional `--planner-agent` wiring, and CSP/XSS-hardened embedded `dashboard.html` with live SSE streaming (`31` tests: `12` lib + `2` main + `17` integration).
+  - **`apps/cli` (`agent-native-cli`):** Implemented `clap` CLI binary & `CliClient` library (`health`, `ready`, `agents`, `workflow`, `goal`, `approvals`, `budget`, `audit`, `events`) with path-prefix preservation, separated unary vs SSE streaming timeouts, and full in-process server E2E tests (`14` tests).
+  - **Reviews & Verification:** Outside whole-branch review (`task-1305`, `claude-kiro` CONDITIONAL), consolidated outside-implementer TDD fix pass (`c6104c5`), dual inner `research` re-review (`0e4bc228` Approved, `1bde5930` flagging post-200 unary body reset edge case fixed via TDD in `59268b7`). Verified green with `./init.sh` (exit 0: `8/8` DI runner tests, `fmt --check` clean, `clippy --workspace --all-targets -- -D warnings` 0 warnings, `306/306` workspace tests across 19 crates), live Docker Postgres (`state-store` `15/15`, `workflow-engine` `25/25`, `agent-native-worker` `13/13`), and `CARGO_RUNNER=docker ./scripts/cargo-run.sh doctor` (exit 0).
 
 ## Open minor / deferred items
 - `crates/agent-adapters/http/src/adapter.rs`: `HttpAdapterConfig::request_timeout` applies separately to unary `.send()` and response body reading (effective unary bound up to `2 * request_timeout`).
 - `crates/agent-runtime/src/lib.rs`: `spawn()`/`spawn_with_options()` returns `ExecutionHandle` whose `.wait()` can resolve slightly before its background `mpsc` bridge finishes flushing trailing events to `EventBus` (strict ordering is guaranteed for `execute*`).
 - `crates/agent-supervisor/src/supervisor.rs`: When a timeout occurs and the adapter returns a non-cancel `Err` during Level 2 grace, the emitted terminal event is `Failed { error }` while `execute()` returns `Err(AgentError::TimedOut(_))`.
-- `crates/workflow-engine/src/apalis_worker.rs` & `crates/state-store`: background sweeper loop calling `StateStore::list_stale_runs` for runs stranded between `create_run` and Apalis `push_task` is deferred to Phase 3 service runtime.
 
 ## Standing decisions
 - **Architecture:** Option B (Tokio + Apalis + Rig + custom Agent Adapters + ACP/A2A/MCP + PostgreSQL + Axum).

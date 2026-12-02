@@ -2632,3 +2632,43 @@ async fn reconcile_stall_past_lease_ttl_prevents_stale_status_overwrite() {
     assert_eq!(cp.run.status, WorkflowStatus::Cancelled);
     assert_eq!(cp.nodes[&NodeId::new("a")].status, NodeStatus::Cancelled);
 }
+
+#[tokio::test]
+async fn prepare_pending_run_persists_pending_run_without_enqueueing() {
+    let store: Arc<dyn StateStore> = Arc::new(InMemoryStateStore::new());
+    let mut na = node("a", "ag", "hi {{topic}}");
+    na.input_keys = vec!["topic".into()];
+    let graph = WorkflowGraph {
+        name: "prepared".into(),
+        nodes: vec![na, node("b", "ag", "b")],
+        edges: vec![edge("a", "b")],
+    };
+    let mut init = BTreeMap::new();
+    init.insert("topic".into(), serde_json::json!("x"));
+
+    let run_id = workflow_engine::prepare_pending_run(
+        store.as_ref(),
+        &graph,
+        init,
+        &ContextConfig::default(),
+    )
+    .await
+    .unwrap();
+
+    let cp = store.load_checkpoint(&run_id).await.unwrap();
+    assert_eq!(cp.run.status, WorkflowStatus::Pending);
+    assert_eq!(cp.run.workflow_name, "prepared");
+    assert!(cp.run.lease_owner.is_none());
+    assert_eq!(cp.nodes.len(), 2);
+    assert!(cp.nodes.values().all(|n| n.status == NodeStatus::Pending));
+    assert_eq!(cp.context_snapshot["topic"], serde_json::json!("x"));
+
+    let missing = workflow_engine::prepare_pending_run(
+        store.as_ref(),
+        &graph,
+        BTreeMap::new(),
+        &ContextConfig::default(),
+    )
+    .await;
+    assert!(matches!(missing, Err(WorkflowError::Context(_))));
+}

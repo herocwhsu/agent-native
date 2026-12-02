@@ -8,10 +8,11 @@ Run `./init.sh` before and after changes. It is stateless and executes:
 4. `./scripts/cargo-run.sh clippy --workspace --all-targets -- -D warnings`
 5. `./scripts/cargo-run.sh test --workspace`
 
-For Phase 2 PostgreSQL integration tests (`state-store` and `workflow-engine`):
+For Phase 2 & 5 PostgreSQL integration tests (`state-store`, `workflow-engine`, and `agent-native-worker`):
 ```bash
-docker compose up -d postgres
-DATABASE_URL=postgres://agent_native:agent_native@127.0.0.1:54329/agent_native ./scripts/cargo-run.sh test -p state-store -p workflow-engine
+docker compose up -d --wait postgres
+DATABASE_URL=postgres://agent_native:agent_native@127.0.0.1:54329/agent_native ./scripts/cargo-run.sh test -p state-store -p workflow-engine -p agent-native-worker
+docker compose down
 ```
 
 ## Toolchain DI Switcher (`rustup` default <-> `docker`)
@@ -40,6 +41,11 @@ Always invoke Cargo through `./scripts/cargo-run.sh` (never raw `cargo` or `dock
 - Phase 4 (`Governance & Sandbox`):
   - `crates/policy-engine`: fail-closed `PolicyEngine`, `InteractiveApprovalGate`/`StaticApprovalGate`, atomic `BudgetTracker`, `JsonlAuditSink`/`InMemoryAuditSink`, `GovernedAgentAdapter` decorator
   - `crates/tool-gateway`: `ToolGateway` (permissions, approvals, semaphore, strict output truncation) & hardened `DockerCommandRunner` (`CommandRunner` DI sandbox)
+- Phase 5 (`Agent Platform`):
+  - `crates/agent-adapters/a2a`: A2A v0.1 JSON-RPC 2.0 + `/.well-known/agent.json` adapter with `SsrfDnsResolver` DNS pinning, redirect/proxy/cross-origin hardening, bounded RPC/SSE payloads, and remote cancel
+  - `apps/worker` (`agent-native-worker`): distributed Apalis worker (`MemoryStorage` & `PostgresStorage` + `Pubsub`), `PollSemaphore` concurrency backpressure, `DrainAndRelease`/`CancelInFlight` shutdown, and resilient `StaleRunSweeper`
+  - `apps/server` (`agent-native-server`): Axum HTTP/SSE control-plane API, SHA-256 constant-time Bearer auth, Prometheus `/metrics`, governance endpoints, and CSP/XSS-hardened embedded `static/dashboard.html`
+  - `apps/cli` (`agent-native-cli`): `clap` control-plane CLI (`agents`, `workflow`, `goal`, `approvals`, `budget`, `audit`, `events`) with table/JSON output and in-process server E2E suite
 
 ## Conventions
 - Keep edits scoped to your assigned crate; do not modify root `Cargo.toml` during parallel waves.

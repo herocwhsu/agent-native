@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Agent Native</title>
+  <style>
+    :root { color-scheme: dark; font-family: ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #e8ecf7; }
+    body { margin: 0; min-height: 100vh; }
+    header, main { width: min(1080px, calc(100% - 32px)); margin: auto; }
+    header { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 28px 0 18px; }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .token { display: flex; gap: 8px; }
+    input, button { border: 1px solid #34405e; border-radius: 8px; background: #151d33; color: inherit; padding: 9px 11px; }
+    button { cursor: pointer; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    section { border: 1px solid #27324d; border-radius: 12px; background: #11182b; padding: 16px; min-height: 160px; }
+    h2 { margin-top: 0; font-size: 1rem; color: #9db2e5; }
+    ul { padding: 0; margin: 0; list-style: none; }
+    li { padding: 8px 0; border-bottom: 1px solid #222c44; overflow-wrap: anywhere; }
+    .muted { color: #8994ad; }
+    #status { font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Agent Native control plane</h1><div id="status" class="muted">Connecting</div></div>
+    <div class="token"><input id="token" type="password" autocomplete="off" placeholder="Bearer token"><button id="connect" type="button">Connect</button></div>
+  </header>
+  <main class="grid">
+    <section><h2>Agents</h2><ul id="agents"></ul></section>
+    <section><h2>Approvals</h2><ul id="approvals"></ul></section>
+    <section><h2>Recent events</h2><ul id="events"></ul></section>
+  </main>
+  <script>
+    let authToken = '';
+    const statusNode = document.getElementById('status');
+    const tokenNode = document.getElementById('token');
+    function headers() { return authToken ? { Authorization: 'Bearer ' + authToken } : {}; }
+    function replaceList(targetId, items, label) {
+      const target = document.getElementById(targetId);
+      while (target.firstChild) target.removeChild(target.firstChild);
+      for (const item of items) {
+        const row = document.createElement('li');
+        row.textContent = label(item);
+        target.appendChild(row);
+      }
+    }
+    async function load() {
+      try {
+        const [agentsResponse, approvalsResponse] = await Promise.all([
+          fetch('/api/v1/agents', { headers: headers() }),
+          fetch('/api/v1/approvals', { headers: headers() })
+        ]);
+        if (!agentsResponse.ok || !approvalsResponse.ok) throw new Error('API request rejected');
+        const agents = await agentsResponse.json();
+        const approvals = await approvalsResponse.json();
+        replaceList('agents', agents, item => item.name + ' · ' + item.agent_id);
+        replaceList('approvals', approvals, item => item.reason + ' · ' + item.request_id);
+        statusNode.textContent = 'Connected';
+      } catch (error) { statusNode.textContent = String(error); }
+    }
+    const MAX_EVENTS = 50;
+    const eventsNode = document.getElementById('events');
+    let streamController = null;
+    let reconnectTimer = null;
+    function appendEvent(name, data) {
+      const row = document.createElement('li');
+      row.textContent = (name || 'message') + ' · ' + data;
+      eventsNode.insertBefore(row, eventsNode.firstChild);
+      while (eventsNode.childElementCount > MAX_EVENTS) eventsNode.removeChild(eventsNode.lastChild);
+    }
+    function dispatchBlock(block) {
+      let name = '';
+      const data = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+        else if (line.startsWith('event:')) name = line.slice(6).trim();
+      }
+      if (data.length) appendEvent(name, data.join('\n'));
+    }
+    async function streamEvents() {
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      if (streamController) streamController.abort();
+      const controller = new AbortController();
+      streamController = controller;
+      const signal = controller.signal;
+      try {
+        const response = await fetch('/api/v1/events/stream', { headers: headers(), signal });
+        if (!response.ok || !response.body) throw new Error('event stream rejected');
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+          let boundary;
+          while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+            dispatchBlock(buffer.slice(0, boundary));
+            buffer = buffer.slice(boundary + 2);
+          }
+          if (buffer.length > 1048576) buffer = '';
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        statusNode.textContent = 'Event stream: ' + String(error);
+      }
+      if (streamController === controller && !signal.aborted) {
+        reconnectTimer = setTimeout(streamEvents, 3000);
+      }
+    }
+    document.getElementById('connect').addEventListener('click', () => {
+      authToken = tokenNode.value;
+      tokenNode.value = '';
+      load();
+      streamEvents();
+    });
+    load();
+    streamEvents();
+  </script>
+</body>
+</html>

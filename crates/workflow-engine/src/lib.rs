@@ -8,9 +8,10 @@ pub mod retry;
 
 pub use apalis_worker::{
     build_memory_worker, build_postgres_worker, build_task, enqueue_memory, enqueue_postgres,
-    handle_workflow_job, postgres_storage, setup_postgres_queue, submit_workflow,
-    ExecutorMiddleware, MemoryWorkflowWorker, PostgresPubsubBackend, PostgresWorkflowWorker,
-    WorkflowJob, WorkflowJobKind, WorkflowJobService, DEFAULT_JOB_MAX_ATTEMPTS,
+    handle_workflow_job, postgres_storage, prepare_pending_run, setup_postgres_queue,
+    submit_workflow, ExecutorMiddleware, MemoryWorkflowWorker, PostgresPubsubBackend,
+    PostgresWorkflowWorker, WorkflowJob, WorkflowJobKind, WorkflowJobService,
+    DEFAULT_JOB_MAX_ATTEMPTS,
 };
 pub use error::WorkflowError;
 pub use executor::{WorkflowExecutor, WorkflowExecutorConfig, WorkflowRunResult};

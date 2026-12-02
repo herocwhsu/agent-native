@@ -1,0 +1,30 @@
+[package]
+name = "agent-native-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agent-core = { workspace = true }
+clap = { workspace = true }
+eventsource-stream = { workspace = true }
+futures = { workspace = true }
+policy-engine = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+state-store = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+url = { workspace = true }
+workflow-engine = { workspace = true }
+workflow-evaluator = { workspace = true }
+workflow-planner = { workspace = true }
+
+[dev-dependencies]
+agent-native-server = { workspace = true }
+agent-registry = { workspace = true }
+agent-runtime = { workspace = true }
+axum = { workspace = true }
+tempfile = { workspace = true }

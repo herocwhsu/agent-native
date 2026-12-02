@@ -177,6 +177,39 @@ pub fn build_postgres_worker(
         .build(WorkflowJobService)
 }
 
+/// Validates `graph` and `initial_context`, then persists a `Pending` run without enqueueing it.
+pub async fn prepare_pending_run(
+    store: &dyn StateStore,
+    graph: &WorkflowGraph,
+    initial_context: BTreeMap<String, serde_json::Value>,
+    context_config: &ContextConfig,
+) -> Result<WorkflowRunId, WorkflowError> {
+    graph.validate()?;
+    let context = ContextManager::from_initial(context_config.clone(), initial_context)?;
+    validate_initial_inputs(graph, &context)?;
+
+    let run_id = WorkflowRunId::new();
+    let graph_json = serde_json::to_value(graph)
+        .map_err(|e| WorkflowError::State(StateError::Serialization(e.to_string())))?;
+    let now = Utc::now();
+    let run = WorkflowRunRecord {
+        run_id: run_id.clone(),
+        workflow_name: graph.name.clone(),
+        graph_json,
+        status: WorkflowStatus::Pending,
+        lease_owner: None,
+        lease_expires_at: None,
+        created_at: now,
+        updated_at: now,
+        error: None,
+    };
+    let initial_nodes = initial_node_records(&run_id, graph);
+    store
+        .create_run(run, initial_nodes, context.snapshot())
+        .await?;
+    Ok(run_id)
+}
+
 /// Persists a `Pending` run and enqueues a `WorkflowJobKind::Start` job onto an Apalis sink.
 ///
 /// If the process crashes between `StateStore::create_run` and pushing onto the Apalis sink,
@@ -192,29 +225,7 @@ where
     S: TaskSink<WorkflowJob, Kind> + Send,
     S::Error: std::fmt::Display + Send,
 {
-    graph.validate()?;
-    let context = ContextManager::from_initial(context_config.clone(), initial_context)?;
-    validate_initial_inputs(&graph, &context)?;
-
-    let run_id = WorkflowRunId::new();
-    let graph_json = serde_json::to_value(&graph)
-        .map_err(|e| WorkflowError::State(StateError::Serialization(e.to_string())))?;
-    let now = Utc::now();
-    let run = WorkflowRunRecord {
-        run_id: run_id.clone(),
-        workflow_name: graph.name.clone(),
-        graph_json,
-        status: WorkflowStatus::Pending,
-        lease_owner: None,
-        lease_expires_at: None,
-        created_at: now,
-        updated_at: now,
-        error: None,
-    };
-    let initial_nodes = initial_node_records(&run_id, &graph);
-    store
-        .create_run(run, initial_nodes, context.snapshot())
-        .await?;
+    let run_id = prepare_pending_run(store, &graph, initial_context, context_config).await?;
 
     let task = build_task(
         WorkflowJob {
