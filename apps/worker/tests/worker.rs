@@ -112,6 +112,35 @@ fn agents_config_parses_subprocess_output_format_and_defaults_to_plain() {
     );
 }
 
+#[test]
+fn agents_config_parses_agy_json_and_fail_on_permission_denial() {
+    let document = parse_agents_config(
+        r#"{
+            "agents": [
+                {"kind":"subprocess","agent_id":"a","program":"agy","output_format":"agy_json","fail_on_permission_denial":true},
+                {"kind":"subprocess","agent_id":"b","program":"echo"}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let AgentDefinition::Subprocess(a) = &document.agents[0] else {
+        panic!("expected Subprocess config");
+    };
+    assert_eq!(
+        a.output_format,
+        agent_adapter_subprocess::OutputFormat::AgyJson
+    );
+    assert!(a.fail_on_permission_denial);
+    let AgentDefinition::Subprocess(b) = &document.agents[1] else {
+        panic!("expected Subprocess config");
+    };
+    assert!(!b.fail_on_permission_denial);
+    assert!(parse_agents_config(
+        r#"{"agents":[{"kind":"subprocess","agent_id":"x","program":"p","output_format":"nope"}]}"#
+    )
+    .is_err());
+}
+
 #[derive(Clone, Default)]
 struct RecordingEnqueuer {
     items: Arc<Mutex<Vec<(WorkflowJob, String)>>>,

@@ -6,12 +6,12 @@ use std::time::Duration;
 
 use agent_core::{
     AgentAdapter, AgentCapabilities, AgentError, AgentId, AgentRequest, AgentResponse,
-    ExecutionContext, ExecutionId, FinishReason,
+    ExecutionContext, ExecutionId,
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::parser::UsageParser;
 use crate::runner::{CommandRunner, CommandSpec, LocalCommandRunner, DEFAULT_MAX_OUTPUT_BYTES};
-use crate::stream_json;
 
 pub const DEFAULT_GRACE_PERIOD: Duration = Duration::from_secs(1);
 
@@ -21,6 +21,7 @@ pub enum OutputFormat {
     #[default]
     Plain,
     ClaudeStreamJson,
+    AgyJson,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +36,7 @@ pub struct SubprocessConfig {
     pub pass_prompt_via_stdin: bool,
     pub max_output_bytes: usize,
     pub output_format: OutputFormat,
+    pub fail_on_permission_denial: bool,
     pub tags: Vec<String>,
 }
 
@@ -51,6 +53,7 @@ impl Default for SubprocessConfig {
             pass_prompt_via_stdin: false,
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             output_format: OutputFormat::Plain,
+            fail_on_permission_denial: false,
             tags: Vec::new(),
         }
     }
@@ -84,6 +87,7 @@ impl Drop for ActiveExecutionGuard {
 pub struct SubprocessAdapter {
     config: SubprocessConfig,
     runner: Arc<dyn CommandRunner>,
+    parser: Arc<dyn UsageParser>,
     active: Arc<Mutex<HashMap<ExecutionId, CancellationToken>>>,
 }
 
@@ -104,11 +108,18 @@ impl SubprocessAdapter {
     }
 
     pub fn with_runner(config: SubprocessConfig, runner: Arc<dyn CommandRunner>) -> Self {
+        let parser = config.output_format.parser();
         Self {
             config,
             runner,
+            parser,
             active: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    pub fn with_parser(mut self, parser: Arc<dyn UsageParser>) -> Self {
+        self.parser = parser;
+        self
     }
 
     fn build_spec(&self, request: &AgentRequest, execution_id: &ExecutionId) -> CommandSpec {
@@ -191,15 +202,7 @@ impl AgentAdapter for SubprocessAdapter {
             .await?;
 
         if output.exit_code != 0 {
-            let reason = match self.config.output_format {
-                OutputFormat::ClaudeStreamJson => {
-                    match stream_json::parse_claude_stream_json(ctx.execution_id.clone(), &output) {
-                        Err(AgentError::Process(msg)) => Some(msg),
-                        _ => None,
-                    }
-                }
-                OutputFormat::Plain => None,
-            };
+            let reason = self.parser.failure_reason(&output);
             return Err(AgentError::Process(match reason {
                 Some(reason) => format!(
                     "exit code {}: {} ({reason})",
@@ -209,19 +212,40 @@ impl AgentAdapter for SubprocessAdapter {
             }));
         }
 
-        match self.config.output_format {
-            OutputFormat::Plain => Ok(AgentResponse {
-                execution_id: ctx.execution_id,
-                output: output.stdout,
-                finish_reason: FinishReason::Completed,
-                usage: None,
-                tool_calls: Vec::new(),
-                metadata: BTreeMap::new(),
-            }),
-            OutputFormat::ClaudeStreamJson => {
-                stream_json::parse_claude_stream_json(ctx.execution_id, &output)
+        let response = self.parser.parse(ctx.execution_id, &output)?;
+        if self.config.fail_on_permission_denial {
+            if let Some(reason) = response
+                .metadata
+                .get("parse_error")
+                .and_then(serde_json::Value::as_str)
+            {
+                return Err(AgentError::Process(format!(
+                    "cannot verify permission denials: {reason}"
+                )));
+            }
+            let denied = response
+                .metadata
+                .get("permission_denied_count")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            if denied > 0 {
+                let tools = response
+                    .metadata
+                    .get("permission_denied_tools")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default();
+                return Err(AgentError::Process(format!(
+                    "agent was denied {denied} tool call(s): {tools}"
+                )));
             }
         }
+        Ok(response)
     }
 
     async fn cancel(&self, execution_id: &ExecutionId) -> Result<(), AgentError> {

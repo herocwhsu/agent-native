@@ -2,3 +2,4 @@
 .superpowers/
 **/*.rs.bk
 .DS_Store
+*.bak

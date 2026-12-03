@@ -1,14 +1,21 @@
 # Progress
 
 ## Current state
-Phases 0–5 (Option B) are on `main`. Phase 6 (Run Recording) is implemented on `feat/phase-6-run-recording` (spec `docs/specs/phase-6-run-recording.md`): `./init.sh` passes (334 tests, 8/8 DI runner checks, `test-record-run.sh`). Live Postgres tests were NOT run for Phase 6: no Docker on this host.
+Phases 0–6 are on `main` (Phase 6 squashed as `3108a9f`, pushed). Phase 7 (per-agent usage parsers and host scan) is implemented on `feat/phase-7-usage-parsers` (spec `docs/specs/phase-7-agent-usage-parsers.md`): `./init.sh` passes (369 tests, plus `test-record-run.sh`, `test-example-wrappers.sh`, `test-scan-host.sh`). Live Postgres tests passed on 2026-12-03 (Colima + `postgres:16-alpine`: state-store, workflow-engine, agent-native-worker; migration `0002` and the `rendered_prompt`/`attempt_history` round-trip verified in the database). Phase 7 changes no database code.
 
 ## In flight
-Phase 6 branch review (two fresh reviewers plus agy) and three live `repo-crud` runs scored on the seven evaluation topics. Not yet merged.
+Phase 7 branch review (two fresh reviewers, optional `agy`). Not merged, not pushed.
 
-## Open items (Phase 6)
-- Postgres paths for `rendered_prompt`, `attempt_history`, `attempt_history_dropped` and migration `0002_node_attempts.sql` are untested against a live database. Run the `AGENTS.md` Postgres command once Docker is available (owner decision 2026-12-02: fix later).
-- Deferred by spec §7: SSE event timestamps/node tags, `GoalRunner` recording, governance wiring for configured subprocess agents (must not trust `agent_reported` usage), OTel/Langfuse export, scoring code, prompt redaction.
+## Open items
+- Postgres paths for Phase 6 were verified on 2026-12-03 (see Current state); nothing open there.
+- Phase 7 deferred (spec §7): `codex` parser (needs a real `codex exec --json` capture on a host that has `codex`), kiro parsers (needs a capture on the other host), cost estimation, quota-aware scheduling, roster generation from `host-capabilities.json`, configurable supervisor default timeout, roster-level tool-permission checks, cross-agent token comparability rules in the scorer.
+- Phase 6 deferred: SSE event timestamps/node tags, `GoalRunner` recording, governance wiring for configured subprocess agents (must not trust `agent_reported` usage), OTel/Langfuse export, prompt redaction.
+- First evaluation (`docs/evaluations/2026-12-02-repo-crud-first-run.md`) found the verify contract mismatch (plan never states the test command); not yet specified or fixed.
+
+## Done (2026-12-03, Phase 7 branch)
+- `UsageParser` trait injected into `SubprocessAdapter` (`PlainText`, `ClaudeStreamJson`, `AgyJson`), shared bounds module, `output_format: agy_json`, `fail_on_permission_denial` (Claude `permission_denials` and agy `denied_actions` recorded as `permission_denied_count`/`permission_denied_tools`, never tool input).
+- Example wrappers share `_common.sh`: validated `MODEL`, agy plan/review/code roles with scoped allow rules (no skip-permissions), kiro wrappers by file for gateway variables, `review.sh` under `env -i`.
+- `scripts/eval/scan-host.sh`, `record-run.sh --capabilities --host-label` with a bundle secret check (exit 4), 1200 s node timeouts and harness default.
 
 ## Done (2026-12-02, Phase 6 branch)
 - Spec with dual planning review (inner correctness + inner security; outside review failed on an `agy` model/effort config error, fixed upstream afterwards).

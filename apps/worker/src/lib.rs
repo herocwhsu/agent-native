@@ -174,6 +174,8 @@ pub struct SubprocessAgentDefinition {
     #[serde(default)]
     pub output_format: agent_adapter_subprocess::OutputFormat,
     #[serde(default)]
+    pub fail_on_permission_denial: bool,
+    #[serde(default)]
     pub tags: Vec<String>,
 }
 
@@ -238,6 +240,7 @@ pub async fn register_configured_agents(
                 config.env = definition.env;
                 config.pass_prompt_via_stdin = definition.pass_prompt_via_stdin;
                 config.output_format = definition.output_format;
+                config.fail_on_permission_denial = definition.fail_on_permission_denial;
                 config.tags = definition.tags;
                 Arc::new(SubprocessAdapter::new(config))
             }

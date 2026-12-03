@@ -62,7 +62,7 @@ if [ "${1:-}" = "workflow" ] && [ "${2:-}" = "run" ]; then
     printf 'modified\n' >> "$STUB_TARGET_REPO/tracked.txt"
     printf 'brand new\n' > "$STUB_TARGET_REPO/untracked.txt"
   fi
-  printf '{"run_id":"r-1","status":"failed"}\n'
+  printf '{"run_id":"r-1","status":"failed","note":"%s"}\n' "${STUB_LEAK:-}"
   exit 1
 fi
 
@@ -93,6 +93,9 @@ if [ "${1:-}" = "workflow" ] && [ "${2:-}" = "record" ]; then
     set -C
     printf '{"schema_version":1,"run":{"run_id":"r-1"},"nodes":[],"context_snapshot":{}}\n' > "$out_file"
   )
+  if [ -n "${STUB_UNREADABLE:-}" ]; then
+    chmod 000 "$out_file"
+  fi
   exit 0
 fi
 
@@ -149,7 +152,7 @@ for f in manifest.json record.json run-result.json context.json repo_before.txt 
   assert_mode "600" "$BUNDLE_DIR/$f"
 done
 
-assert_eq "3600" "$(cat "$TMP_DIR/timeout-main")" "default --timeout-secs passed to the CLI"
+assert_eq "1200" "$(cat "$TMP_DIR/timeout-main")" "default --timeout-secs passed to the CLI"
 jq empty "$BUNDLE_DIR/manifest.json"
 assert_eq "r-1" "$(jq -r '.run_id' "$BUNDLE_DIR/manifest.json")" "manifest run_id"
 assert_eq "1" "$(jq -r '.cli_exit_code' "$BUNDLE_DIR/manifest.json")" "manifest cli_exit_code"
@@ -321,5 +324,90 @@ out = io.BytesIO()
 ok = ns["copy_stream"](io.BytesIO(b"x" * 100), out, 10)
 sys.exit(0 if ok is False else 1)
 PY
+
+run_record() {
+  local name="$1"
+  shift
+  AGENT_NATIVE_TOKEN="test-token" AGENT_NATIVE_CLI="$STUB_CLI" \
+    /bin/bash "$RECORD_RUN" --bundle-dir "$TMP_DIR/$name" --target-repo "$TARGET_REPO" \
+    --workflow "$WORKFLOW_FILE" --context "$CONTEXT_FILE" --no-events "$@"
+}
+
+file_mode() { python3 -I -c 'import os,sys;print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$1"; }
+
+CAPS_FILE="$TMP_DIR/caps.json"
+printf '{"host_label":"lab-1","agents":{"claude":{"available":true}}}\n' > "$CAPS_FILE"
+set +e
+run_record bundle-caps --capabilities "$CAPS_FILE" --host-label lab-1 >/dev/null 2>&1
+rc=$?
+set -e
+assert_eq "0" "$rc" "run with capabilities should finish"
+cmp -s "$CAPS_FILE" "$TMP_DIR/bundle-caps/host-capabilities.json" || { echo "FAIL: capabilities file not copied" >&2; exit 1; }
+assert_eq "600" "$(file_mode "$TMP_DIR/bundle-caps/host-capabilities.json")" "capabilities copy must be 0600"
+assert_eq "lab-1" "$(jq -r .host_label "$TMP_DIR/bundle-caps/manifest.json")" "manifest host_label"
+assert_eq "$(shasum -a 256 "$CAPS_FILE" | awk '{print $1}')" "$(jq -r .capabilities_sha256 "$TMP_DIR/bundle-caps/manifest.json")" "manifest capabilities_sha256"
+
+run_record bundle-nocaps >/dev/null 2>&1 || true
+assert_eq "null" "$(jq -c .host_label "$TMP_DIR/bundle-nocaps/manifest.json")" "no host_label without flag"
+assert_eq "null" "$(jq -c .capabilities_sha256 "$TMP_DIR/bundle-nocaps/manifest.json")" "no capabilities hash without flag"
+[ ! -e "$TMP_DIR/bundle-nocaps/host-capabilities.json" ] || { echo "FAIL: capabilities written without flag" >&2; exit 1; }
+
+ln -s "$CAPS_FILE" "$TMP_DIR/caps-link.json"
+printf '{}\n' > "$TARGET_REPO/inrepo-caps.json"
+for spec in "link|$TMP_DIR/caps-link.json" "inrepo|$TARGET_REPO/inrepo-caps.json" "missing|$TMP_DIR/nope.json"; do
+  name="${spec%%|*}"
+  path="${spec#*|}"
+  set +e
+  run_record "bundle-bad-$name" --capabilities "$path" >/dev/null 2>&1
+  rc=$?
+  set -e
+  assert_eq "3" "$rc" "capabilities $name must be rejected at setup"
+  [ ! -e "$TMP_DIR/bundle-bad-$name" ] || { echo "FAIL: bundle created for rejected capabilities $name" >&2; exit 1; }
+done
+rm -f "$TARGET_REPO/inrepo-caps.json"
+for label in 'a b' '../x' "$(printf 'l%.0s' $(seq 1 70))" 'x;y'; do
+  set +e
+  run_record bundle-bad-label --host-label "$label" >/dev/null 2>&1
+  rc=$?
+  set -e
+  assert_eq "3" "$rc" "host label '$label' must be rejected"
+done
+
+LEAK_KEY="sk-test-key-0123456789" # gitleaks:allow
+set +e
+out="$(ANTHROPIC_API_KEY="$LEAK_KEY" STUB_LEAK="$LEAK_KEY" run_record bundle-secret 2>&1)"
+rc=$?
+set -e
+assert_eq "4" "$rc" "a key printed into the bundle must fail loud"
+case "$out" in *"$LEAK_KEY"*) echo "FAIL: the secret value was printed" >&2; exit 1 ;; esac
+case "$out" in *run-result.json*) ;; *) echo "FAIL: leaking file name not reported" >&2; exit 1 ;; esac
+assert_eq "run-result.json" "$(jq -r '.secret_findings[0]' "$TMP_DIR/bundle-secret/manifest.json")" "manifest lists the leaking file"
+if grep -rqF "$LEAK_KEY" "$TMP_DIR/bundle-secret/manifest.json"; then
+  echo "FAIL: manifest contains the secret value" >&2
+  exit 1
+fi
+
+set +e
+ANTHROPIC_API_KEY="$LEAK_KEY" run_record bundle-nosecret >/dev/null 2>&1
+rc=$?
+set -e
+assert_eq "0" "$rc" "a set but unleaked key must not fail the run"
+assert_eq "[]" "$(jq -c .secret_findings "$TMP_DIR/bundle-nosecret/manifest.json")" "no findings when nothing leaked"
+
+ESC_KEY='sk-ab"cd\ef12345'
+ESC_JSON='sk-ab\"cd\\ef12345'
+set +e
+out="$(ANTHROPIC_API_KEY="$ESC_KEY" STUB_LEAK="$ESC_JSON" run_record bundle-escaped 2>&1)"
+rc=$?
+set -e
+assert_eq "4" "$rc" "a key that appears JSON-escaped in the bundle must be found"
+
+set +e
+out="$(ANTHROPIC_API_KEY="$LEAK_KEY" STUB_UNREADABLE=1 run_record bundle-unreadable 2>&1)"
+rc=$?
+set -e
+chmod -R u+rw "$TMP_DIR/bundle-unreadable" 2>/dev/null || true
+assert_eq "4" "$rc" "an unreadable bundle file must fail the secret scan loudly, not pass silently"
+case "$out" in *"$LEAK_KEY"*) echo "FAIL: the secret value was printed" >&2; exit 1 ;; esac
 
 echo "test-record-run.sh: all assertions passed"

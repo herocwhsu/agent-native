@@ -472,3 +472,48 @@ async fn terminal_record_keeps_the_real_attempt_start_time() {
         "started_at must be when the attempt began, got {elapsed}"
     );
 }
+
+#[tokio::test]
+async fn node_timeout_overrides_the_supervisor_default() {
+    let store: Arc<dyn StateStore> = Arc::new(InMemoryStateStore::new());
+    let exec = executor(
+        vec![Arc::new(ProbeAdapter::new("ag", 0, true))],
+        &store,
+        retry_config(1),
+    );
+    let mut n = node("a", "ag", "go", &[]);
+    n.timeout = Some(Duration::from_millis(150));
+    let graph = WorkflowGraph {
+        name: "node-timeout".into(),
+        nodes: vec![n],
+        edges: vec![],
+    };
+    let run_id = prepare(&store, &graph, BTreeMap::new(), &ContextConfig::default()).await;
+
+    let started = std::time::Instant::now();
+    let _ = exec.resume(&run_id, None).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "node timeout of 150ms must apply, not the 300s default"
+    );
+    let rec = checkpoint(&store, &run_id).await.nodes[&NodeId::new("a")].clone();
+    assert_eq!(rec.status, NodeStatus::Failed);
+    assert!(matches!(rec.error, Some(AgentError::TimedOut(_))));
+}
+
+#[test]
+fn example_workflow_gives_every_agent_node_a_1200_second_timeout() {
+    let graph: WorkflowGraph = serde_json::from_str(include_str!(
+        "../../../examples/repo-crud/crud-workflow.json"
+    ))
+    .unwrap();
+    assert!(!graph.nodes.is_empty());
+    for n in &graph.nodes {
+        assert_eq!(
+            n.timeout,
+            Some(Duration::from_secs(1200)),
+            "node {} must set timeout 1200s",
+            n.node_id.as_str()
+        );
+    }
+}

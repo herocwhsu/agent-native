@@ -5,68 +5,12 @@ use agent_core::{
 };
 use serde_json::{json, Map, Value};
 
+use crate::bounds::{
+    cap_tool_arguments, insert_permission_denials, insert_whitelisted_bool, insert_whitelisted_num,
+    insert_whitelisted_str, truncate_utf8, MAX_ERROR_ENTRIES, MAX_ERROR_ENTRY_BYTES,
+    MAX_LINE_BYTES, MAX_METADATA_STRING_BYTES, MAX_PERMISSION_DENIALS, MAX_TOOL_CALLS,
+};
 use crate::runner::CommandOutput;
-
-const MAX_LINE_BYTES: usize = 1024 * 1024;
-const MAX_TOOL_CALLS: usize = 1000;
-const MAX_TOOL_ARGS_BYTES: usize = 16 * 1024;
-const MAX_METADATA_STRING_BYTES: usize = 256;
-const MAX_ERROR_ENTRIES: usize = 5;
-const MAX_ERROR_ENTRY_BYTES: usize = 1024;
-
-fn truncate_utf8(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_owned();
-    }
-    let mut end = max_bytes;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_owned()
-}
-
-fn insert_whitelisted_str(metadata: &mut BTreeMap<String, Value>, key: &str, val: Option<&Value>) {
-    if let Some(s) = val.and_then(Value::as_str) {
-        metadata.insert(
-            key.to_owned(),
-            Value::String(truncate_utf8(s, MAX_METADATA_STRING_BYTES)),
-        );
-    }
-}
-
-fn insert_whitelisted_num(metadata: &mut BTreeMap<String, Value>, key: &str, val: Option<&Value>) {
-    let Some(Value::Number(n)) = val else {
-        return;
-    };
-    let valid = if n.is_u64() {
-        true
-    } else if let Some(i) = n.as_i64() {
-        i >= 0
-    } else if let Some(f) = n.as_f64() {
-        f.is_finite() && f >= 0.0
-    } else {
-        false
-    };
-    if valid {
-        metadata.insert(key.to_owned(), Value::Number(n.clone()));
-    }
-}
-
-fn insert_whitelisted_bool(metadata: &mut BTreeMap<String, Value>, key: &str, val: Option<&Value>) {
-    if let Some(b) = val.and_then(Value::as_bool) {
-        metadata.insert(key.to_owned(), Value::Bool(b));
-    }
-}
-
-fn cap_tool_arguments(arguments: Value) -> Value {
-    match serde_json::to_vec(&arguments) {
-        Ok(bytes) if bytes.len() > MAX_TOOL_ARGS_BYTES => {
-            json!({ "truncated": true, "bytes": bytes.len() })
-        }
-        Ok(_) => arguments,
-        Err(_) => json!({ "truncated": true, "bytes": 0 }),
-    }
-}
 
 fn extract_tool_calls(obj: &Map<String, Value>, tool_calls: &mut Vec<RecordedToolCall>) {
     if tool_calls.len() >= MAX_TOOL_CALLS {
@@ -132,6 +76,19 @@ fn format_result_error(result_obj: &Map<String, Value>) -> AgentError {
             errors.join("; ")
         ))
     }
+}
+
+fn record_permission_denials(metadata: &mut BTreeMap<String, Value>, denials: Option<&Value>) {
+    let Some(list) = denials.and_then(Value::as_array) else {
+        return;
+    };
+    insert_permission_denials(
+        metadata,
+        list.len(),
+        list.iter()
+            .take(MAX_PERMISSION_DENIALS)
+            .filter_map(|entry| entry.get("tool_name").and_then(Value::as_str)),
+    );
 }
 
 pub(crate) fn parse_claude_stream_json(
@@ -297,6 +254,7 @@ pub(crate) fn parse_claude_stream_json(
             u.get("cache_creation_input_tokens"),
         );
     }
+    record_permission_denials(&mut metadata, result_obj.get("permission_denials"));
     insert_whitelisted_str(&mut metadata, "model", model.as_ref());
     insert_whitelisted_bool(&mut metadata, "is_error", result_obj.get("is_error"));
 

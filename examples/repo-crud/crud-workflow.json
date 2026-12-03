@@ -4,6 +4,7 @@
     {
       "node_id": "plan",
       "agent_id": "planner",
+      "timeout": { "secs": 1200, "nanos": 0 },
       "prompt_template": "Inspect the target repository and write a concise implementation and test plan.\nTask: {{task}}\nDoD: {{dod}}\nKeep it concise (under 25 lines), specifying exact files, interfaces, error cases, and unit tests.",
       "input_keys": ["task", "dod"],
       "output_key": "plan"
@@ -11,6 +12,7 @@
     {
       "node_id": "implement",
       "agent_id": "coder",
+      "timeout": { "secs": 1200, "nanos": 0 },
       "prompt_template": "Implement the planned CRUD feature and unit tests in the target repository.\n\nPlan:\n{{plan}}\n\nRequirements (DoD):\n{{dod}}\n\nRun the repository test suite and summarize the changed files.",
       "input_keys": ["plan", "dod"],
       "output_key": "impl"
@@ -18,6 +20,7 @@
     {
       "node_id": "verify",
       "agent_id": "tester",
+      "timeout": { "secs": 1200, "nanos": 0 },
       "prompt_template": "run test suite after {{impl}}",
       "input_keys": ["impl"],
       "output_key": "test_result"
@@ -25,6 +28,7 @@
     {
       "node_id": "review",
       "agent_id": "reviewer",
+      "timeout": { "secs": 1200, "nanos": 0 },
       "prompt_template": "Review all uncommitted changes in the target repository (run git status and git diff) against DoD:\n{{dod}}\n\nImplementation summary:\n{{impl}}\n\nReport ONLY confirmed defects with file:line references or 'Approved' if none.",
       "input_keys": ["dod", "impl"],
       "output_key": "review_result"

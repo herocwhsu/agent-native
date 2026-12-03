@@ -18,6 +18,7 @@ fi
 ./scripts/tests/test-cargo-run.sh
 ./scripts/tests/test-record-run.sh
 ./scripts/tests/test-example-wrappers.sh
+./scripts/tests/test-scan-host.sh
 ./scripts/cargo-run.sh ${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"} fmt --all -- --check
 ./scripts/cargo-run.sh ${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"} clippy --workspace --all-targets -- -D warnings
 ./scripts/cargo-run.sh ${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"} test --workspace

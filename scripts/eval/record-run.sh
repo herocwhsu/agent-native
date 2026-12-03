@@ -12,7 +12,9 @@ ROSTER=""
 WRAPPER_DIR=""
 LABEL=""
 NO_EVENTS=0
-TIMEOUT_SECS=3600
+TIMEOUT_SECS=1200
+CAPABILITIES=""
+HOST_LABEL=""
 
 die_setup() {
   echo "error: $1" >&2
@@ -61,6 +63,16 @@ while [ $# -gt 0 ]; do
       TIMEOUT_SECS="$2"
       shift 2
       ;;
+    --capabilities)
+      [ $# -ge 2 ] || die_setup "--capabilities requires a value"
+      CAPABILITIES="$2"
+      shift 2
+      ;;
+    --host-label)
+      [ $# -ge 2 ] || die_setup "--host-label requires a value"
+      HOST_LABEL="$2"
+      shift 2
+      ;;
     --no-events)
       NO_EVENTS=1
       shift
@@ -83,6 +95,14 @@ case "$TIMEOUT_SECS" in
   ''|*[!0-9]*) die_setup "--timeout-secs must be a positive integer" ;;
 esac
 [ "$TIMEOUT_SECS" -gt 0 ] || die_setup "--timeout-secs must be a positive integer"
+
+if [ -n "$HOST_LABEL" ] && ! [[ "$HOST_LABEL" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
+  die_setup "--host-label must match [A-Za-z0-9._-]{1,64}"
+fi
+if [ -n "$CAPABILITIES" ]; then
+  [ -f "$CAPABILITIES" ] || die_setup "--capabilities does not exist: $CAPABILITIES"
+  [ ! -L "$CAPABILITIES" ] || die_setup "--capabilities must not be a symlink"
+fi
 
 AGENT_NATIVE_SERVER="${AGENT_NATIVE_SERVER:-http://127.0.0.1:8080}"
 AGENT_NATIVE_CLI="${AGENT_NATIVE_CLI:-$REPO_ROOT/target/debug/agent-native-cli}"
@@ -123,6 +143,13 @@ case "$BUNDLE_REAL" in
     die_setup "bundle dir must resolve outside target-repo"
     ;;
 esac
+
+if [ -n "$CAPABILITIES" ]; then
+  CAPABILITIES_REAL="$(cd "$(dirname "$CAPABILITIES")" && pwd -P)/$(basename "$CAPABILITIES")"
+  case "$CAPABILITIES_REAL" in
+    "$TARGET_REAL"/*) die_setup "--capabilities must be outside target-repo" ;;
+  esac
+fi
 
 # The agent can rewrite the target repo's config, attributes and worktree pointer, so git never
 # runs on file contents there: it only lists paths (no filters run), and contents are diffed from
@@ -236,6 +263,42 @@ if [ -z "$CLAUDE_VERSION" ]; then
   CLAUDE_VERSION="unavailable"
 fi
 
+CAPABILITIES_SHA=""
+if [ -n "$CAPABILITIES" ]; then
+  (umask 077 && cat "$CAPABILITIES" > "$BUNDLE_DIR/host-capabilities.json")
+  CAPABILITIES_SHA="$(shasum -a 256 "$BUNDLE_DIR/host-capabilities.json" | awk '{print $1}')"
+fi
+
+SECRET_FINDINGS=""
+SECRET_SCAN_ERROR=0
+for secret_var in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY; do
+  secret_value="${!secret_var:-}"
+  [ "${#secret_value}" -ge 8 ] || continue
+  grep_rc=0
+  hits="$(
+    {
+      printf '%s\n' "$secret_value"
+      printf '%s' "$secret_value" | jq -R -r '@json | .[1:-1]'
+    } | grep -rlF -f - "$BUNDLE_DIR" 2>/dev/null
+  )" || grep_rc=$?
+  if [ "$grep_rc" -gt 1 ]; then
+    SECRET_SCAN_ERROR=1
+  fi
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    rel="${hit#"$BUNDLE_DIR"/}"
+    case "
+$SECRET_FINDINGS
+" in *"
+$rel
+"*) ;; *) SECRET_FINDINGS="${SECRET_FINDINGS:+$SECRET_FINDINGS
+}$rel" ;; esac
+  done <<EOF_HITS
+$hits
+EOF_HITS
+done
+SECRET_FINDINGS_JSON="$(printf '%s' "$SECRET_FINDINGS" | jq -R -s 'split("\n") | map(select(. != ""))')"
+
 ROSTER_SHA=""
 if [ -n "$ROSTER" ]; then
   ROSTER_SHA="$(shasum -a 256 "$ROSTER" | awk '{print $1}')"
@@ -263,6 +326,9 @@ jq -n \
   --arg record_error "$RECORD_ERROR" \
   --arg agent_native_git_sha "$AGENT_NATIVE_SHA" \
   --arg roster_sha256 "$ROSTER_SHA" \
+  --arg host_label "$HOST_LABEL" \
+  --arg capabilities_sha256 "$CAPABILITIES_SHA" \
+  --argjson secret_findings "$SECRET_FINDINGS_JSON" \
   --argjson wrapper_sha256s "$WRAPPER_JSON" \
   --arg cli_version "$CLI_VERSION" \
   --arg claude_version "$CLAUDE_VERSION" \
@@ -278,6 +344,9 @@ jq -n \
     record_error: (if $record_error == "" then null else $record_error end),
     agent_native_git_sha: $agent_native_git_sha,
     roster_sha256: (if $roster_sha256 == "" then null else $roster_sha256 end),
+    host_label: (if $host_label == "" then null else $host_label end),
+    capabilities_sha256: (if $capabilities_sha256 == "" then null else $capabilities_sha256 end),
+    secret_findings: $secret_findings,
     wrapper_sha256s: $wrapper_sha256s,
     cli_version: $cli_version,
     claude_version: $claude_version,
@@ -285,4 +354,13 @@ jq -n \
   }' > "$BUNDLE_DIR/manifest.json"
 
 printf 'bundle=%s cli_exit=%d\n' "$BUNDLE_DIR" "$CLI_EXIT_CODE"
+if [ "$SECRET_SCAN_ERROR" -eq 1 ]; then
+  echo "error: the secret scan could not read every bundle file; treat the bundle as unchecked" >&2
+  exit 4
+fi
+if [ -n "$SECRET_FINDINGS" ]; then
+  printf 'error: a gateway or API key value appears in the bundle (files: %s); rotate it and delete the bundle\n' \
+    "$(printf '%s' "$SECRET_FINDINGS" | tr '\n' ' ')" >&2
+  exit 4
+fi
 exit 0

@@ -192,7 +192,7 @@ Use [`scripts/eval/record-run.sh`](../scripts/eval/record-run.sh) to capture a s
      --label "repo-crud-unittest" \
      --timeout-secs 1800
    ```
-   `--timeout-secs` (default 3600) bounds how long the CLI waits for the run to finish. The repo diff covers files git lists (tracked plus untracked, not `.gitignore`d) and is built from plain copies, so the target repo's git config is never executed.
+   `--timeout-secs` (default 1200) bounds how long the CLI waits for the run to finish. The repo diff covers files git lists (tracked plus untracked, not `.gitignore`d) and is built from plain copies, so the target repo's git config is never executed.
 
 3. **Bundle contents:**
    - `manifest.json`: schema version, label, start/end epochs, CLI exit code, `run_id`, `agent-native` git SHA, SHA-256 hashes of the roster and wrapper scripts, binary versions, and target repo `HEAD` SHA.
@@ -203,3 +203,18 @@ Use [`scripts/eval/record-run.sh`](../scripts/eval/record-run.sh) to capture a s
    - `events.sse`: best-effort, lossy SSE stream capture (omit with `--no-events`).
 
 > **Security note:** Bundles contain rendered prompts, agent outputs, tool calls, context inputs, and repository diffs verbatim, which may include secrets or tokens. Keep bundle directories private (`0700`/`0600`) and always outside `$TARGET_REPO`.
+
+## 6. Mixed agents, per-agent usage and host scan
+
+Each roster entry in `agents.json` picks its own parser with `"output_format"`: `claude_stream_json` for `claude`, `agy_json` for `agy`, or omit it for plain text. Set `"fail_on_permission_denial": true` to fail a node whose agent was denied a tool (otherwise the denial is only flagged in the node metadata as `permission_denied_count`). Give each entry its own model with the `env` map (`"env": {"MODEL": "gemini-4-neon-high"}`); the wrappers validate it and pass `--model`.
+
+Wrappers in `examples/repo-crud/scripts`: `plan.sh`, `code.sh`, `review-claude.sh` (claude), `review.sh` (codex), `agy-plan.sh`, `agy-review.sh`, `agy-code.sh` (agy), and `claude-kiro-*.sh`, `codex-kiro-review.sh` for a gateway host. Only the kiro wrappers pass the gateway variables (`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`, or `OPENAI_BASE_URL`/`OPENAI_API_KEY`) from the worker's environment; every other wrapper strips them. Agy roles use per-session allow rules instead of skipping permissions.
+
+Check what a host can run, then record it with a run:
+
+```bash
+./scripts/eval/scan-host.sh --host-label lab-1 --out /tmp/caps.json          # add --probe for one tiny live call per agent
+./scripts/eval/record-run.sh ... --capabilities /tmp/caps.json --host-label lab-1
+```
+
+The scan reports binary, login, version, usage format, agy models and quota, and for kiro agents whether the gateway answers and the variable names are set (never values). `record-run.sh` exits 4 if a gateway key value appears anywhere in the bundle.
