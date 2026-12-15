@@ -386,7 +386,11 @@ def load_langfuse_creds(env_file: pathlib.Path) -> tuple[str, str, str, str, str
 
 def build_push_headers(pk: str, sk: str, cf_id: str = "", cf_secret: str = "") -> dict[str, str]:
     auth = base64.b64encode(f"{pk}:{sk}".encode("utf-8")).decode("ascii")
-    headers = {"Content-Type": "application/json", "Authorization": f"Basic {auth}"}
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Basic {auth}",
+        "User-Agent": "agent-native/1.0",
+    }
     if cf_id and cf_secret:
         headers["CF-Access-Client-Id"] = cf_id
         headers["CF-Access-Client-Secret"] = cf_secret
