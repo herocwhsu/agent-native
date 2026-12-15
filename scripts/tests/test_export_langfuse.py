@@ -106,14 +106,23 @@ class TestExportLangfuse(unittest.TestCase):
             rc = self.mod.main([str(bundle), "--catalog", str(bundle / "missing.json")])
             self.assertEqual(rc, 0)
 
-    def test_resolves_agent_id_from_graph_when_node_omits_it(self):
+    def test_resolves_agent_id_from_run_graph_json_and_redacts_generic_secrets(self):
+        jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def456ghi789"
         rec = {
-            "run": {"run_id": "run-graph-1", "workflow_name": "demo", "status": "completed"},
-            "graph": {"nodes": [{"node_id": "static-analysis", "agent_id": "reviewer"}]},
+            "run": {
+                "run_id": "run-graph-1",
+                "workflow_name": "demo",
+                "status": "completed",
+                "graph_json": {"nodes": [{"node_id": "static-analysis", "agent_id": "reviewer"}]},
+            },
             "nodes": [
                 {
                     "node_id": "static-analysis",
                     "status": "completed",
+                    "rendered_prompt": (
+                        f"OPENAPI_KEY=my_openapi_secret_123 OPENAI_API_KEY=other_secret_456 "
+                        f"DB_PASSWORD=supersecret99 postgres://admin:dbpass123@db.local/app {jwt}"
+                    ),
                     "output": {"output": "ok", "usage": {"input_tokens": 10, "output_tokens": 5}},
                 }
             ],
@@ -122,6 +131,14 @@ class TestExportLangfuse(unittest.TestCase):
         gen = [e for e in batch if e["type"] == "generation-create"][0]
         self.assertEqual(gen["body"]["name"], "static-analysis:reviewer")
         self.assertEqual(gen["body"]["metadata"]["agent_id"], "reviewer")
+        prompt = gen["body"]["input"]
+        for leaked in ("my_openapi_secret_123", "other_secret_456", "supersecret99", "dbpass123", jwt):
+            self.assertNotIn(leaked, prompt)
+
+        meta_batch = self.mod.build_langfuse_batch(rec, capture="metadata")
+        meta_gen = [e for e in meta_batch if e["type"] == "generation-create"][0]
+        self.assertIsNone(meta_gen["body"]["input"])
+        self.assertIsNone(meta_gen["body"]["output"])
 
 
 if __name__ == "__main__":

@@ -34,7 +34,12 @@ SECRET_PATTERNS = (
     re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
     re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"),
     re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._-]{16,}\b"),
+    re.compile(
+        r"(?i)\b([A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD)\s*[=:]\s*[\"']?)[^\s\"'\n,;]{6,}"
+    ),
 )
 
 
@@ -42,18 +47,26 @@ def det_uuid(key: str) -> str:
     return str(uuid.uuid5(NAMESPACE, key))
 
 
-def redact_text(text: str | None) -> str | None:
+def redact_text(text: str | None, *, truncate: bool = True) -> str | None:
     if text is None:
         return None
     out = str(text)
     for pat in SECRET_PATTERNS:
-        if pat.groups:
+        if pat.groups == 2:
+            out = pat.sub(r"\1[REDACTED]\2", out)
+        elif pat.groups == 1:
             out = pat.sub(r"\1[REDACTED]", out)
         else:
             out = pat.sub("[REDACTED]", out)
-    if len(out) > MAX_CHARS:
+    if truncate and len(out) > MAX_CHARS:
         out = out[:MAX_CHARS] + "...[truncated]"
     return out
+
+
+def format_payload(text: str | None, capture: str) -> str | None:
+    if capture == "metadata" or text is None:
+        return None
+    return redact_text(text, truncate=(capture != "full"))
 
 
 def _strip_model_base(model: str) -> str:
@@ -125,6 +138,7 @@ def build_langfuse_batch(
     *,
     manifest: dict[str, Any] | None = None,
     pricing_rules: list[dict[str, Any]] | None = None,
+    capture: str = "sanitized",
 ) -> list[dict[str, Any]]:
     rules = pricing_rules or []
     run = record.get("run") or {}
@@ -146,7 +160,12 @@ def build_langfuse_batch(
     verify_status: str | None = None
     obs_events: list[dict[str, Any]] = []
 
-    graph_obj = record.get("graph") or run.get("graph") or {}
+    graph_obj = run.get("graph_json") or record.get("graph") or run.get("graph") or {}
+    if isinstance(graph_obj, str):
+        try:
+            graph_obj = json.loads(graph_obj)
+        except ValueError:
+            graph_obj = {}
     graph_nodes = graph_obj.get("nodes") if isinstance(graph_obj, dict) else []
     agent_by_node: dict[str, str] = {}
     if isinstance(graph_nodes, list):
@@ -190,8 +209,8 @@ def build_langfuse_batch(
         total_cost += cost
 
         level = "ERROR" if status not in ("completed", "skipped") or node.get("error") else "DEFAULT"
-        prompt_text = redact_text(node.get("rendered_prompt"))
-        out_text = redact_text(output_obj.get("output"))
+        prompt_text = format_payload(node.get("rendered_prompt"), capture)
+        out_text = format_payload(output_obj.get("output"), capture)
 
         has_llm_usage = bool(model or inp or out or cr or cw or cost > 0)
         if has_llm_usage:
@@ -389,6 +408,12 @@ def main(argv: list[str] | None = None) -> int:
         type=pathlib.Path,
         default=pathlib.Path(os.environ.get("LANGFUSE_ENV_FILE", str(DEFAULT_LANGFUSE_ENV))),
     )
+    parser.add_argument(
+        "--capture",
+        choices=("metadata", "sanitized", "full"),
+        default="sanitized",
+        help="Payload capture mode (default: sanitized)",
+    )
     parser.add_argument("--push", action="store_true", help="Send batch to Langfuse (default is dry-run)")
     args = parser.parse_args(argv)
 
@@ -404,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
 
     record = json.loads(rec_path.read_text(encoding="utf-8"))
     rules = load_pricing_rules(args.catalog)
-    batch = build_langfuse_batch(record, manifest=manifest, pricing_rules=rules)
+    batch = build_langfuse_batch(record, manifest=manifest, pricing_rules=rules, capture=args.capture)
 
     if not args.push:
         summary = {
