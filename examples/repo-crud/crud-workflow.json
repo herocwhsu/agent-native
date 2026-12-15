@@ -5,38 +5,38 @@
       "node_id": "plan",
       "agent_id": "planner",
       "timeout": { "secs": 1200, "nanos": 0 },
-      "prompt_template": "Inspect the target repository and write a concise implementation and test plan.\nTask: {{task}}\nDoD: {{dod}}\nKeep it concise (under 25 lines), specifying exact files, interfaces, error cases, and unit tests.",
-      "input_keys": ["task", "dod"],
+      "prompt_template": "Inspect the target repository and write a concise implementation and test plan.\nTask: {{task}}\nDoD: {{dod}}\nVerification command: {{verify_cmd}}\nKeep it concise (under 25 lines), specifying exact files, interfaces, error cases, and unit tests that pass under the verification command.",
+      "input_keys": ["task", "dod", "verify_cmd"],
       "output_key": "plan"
     },
     {
       "node_id": "implement",
       "agent_id": "coder",
       "timeout": { "secs": 1200, "nanos": 0 },
-      "prompt_template": "Implement the planned CRUD feature and unit tests in the target repository.\n\nPlan:\n{{plan}}\n\nRequirements (DoD):\n{{dod}}\n\nRun the repository test suite and summarize the changed files.",
-      "input_keys": ["plan", "dod"],
+      "prompt_template": "Implement the planned CRUD feature and unit tests in the target repository.\n\nPlan:\n{{plan}}\n\nRequirements (DoD):\n{{dod}}\n\nVerification command (must pass):\n{{verify_cmd}}\n\nRun the verification command and summarize the changed files.",
+      "input_keys": ["plan", "dod", "verify_cmd"],
       "output_key": "impl"
     },
     {
       "node_id": "verify",
       "agent_id": "tester",
       "timeout": { "secs": 1200, "nanos": 0 },
-      "prompt_template": "run test suite after {{impl}}",
-      "input_keys": ["impl"],
+      "prompt_template": "{{verify_cmd}}",
+      "input_keys": ["verify_cmd"],
       "output_key": "test_result"
     },
     {
       "node_id": "review",
       "agent_id": "reviewer",
       "timeout": { "secs": 1200, "nanos": 0 },
-      "prompt_template": "Review all uncommitted changes in the target repository (run git status and git diff) against DoD:\n{{dod}}\n\nImplementation summary:\n{{impl}}\n\nReport ONLY confirmed defects with file:line references or 'Approved' if none.",
-      "input_keys": ["dod", "impl"],
+      "prompt_template": "Review all uncommitted changes in the target repository (run git status and git diff) against DoD:\n{{dod}}\n\nImplementation summary:\n{{impl}}\n\nVerification command & output ({{verify_cmd}}):\n{{test_result}}\n\nReport ONLY confirmed defects with file:line references or 'Approved' if none.",
+      "input_keys": ["dod", "impl", "verify_cmd", "test_result"],
       "output_key": "review_result"
     }
   ],
   "edges": [
     { "from": "plan", "to": "implement" },
     { "from": "implement", "to": "verify" },
-    { "from": "implement", "to": "review" }
+    { "from": "verify", "to": "review" }
   ]
 }

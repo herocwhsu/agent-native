@@ -1,16 +1,19 @@
 # Progress
 
 ## Current state
-Phases 0–6 are on `main` (Phase 6 squashed as `3108a9f`, pushed). Phase 7 (per-agent usage parsers and host scan) is implemented on `feat/phase-7-usage-parsers` (spec `docs/specs/phase-7-agent-usage-parsers.md`): `./init.sh` passes (369 tests, plus `test-record-run.sh`, `test-example-wrappers.sh`, `test-scan-host.sh`). Live Postgres tests passed on 2026-12-03 (Colima + `postgres:16-alpine`: state-store, workflow-engine, agent-native-worker; migration `0002` and the `rendered_prompt`/`attempt_history` round-trip verified in the database). Phase 7 changes no database code.
+Phases 0–7 are on `main` (Phase 6 `3108a9f`, Phase 7 `519f741`, pushed). `pi-workflow` integration added: catalog-driven `agents.json` generator (`scripts/generate-agents-config.py`), `workflow record → Langfuse` exporter (`scripts/eval/export-langfuse.py`), and `examples/repo-crud/` `verify_cmd` + `verify -> review` contract fix.
 
 ## In flight
-Phase 7 branch review (two fresh reviewers, optional `agy`). Not merged, not pushed.
+None.
 
 ## Open items
-- Postgres paths for Phase 6 were verified on 2026-12-03 (see Current state); nothing open there.
-- Phase 7 deferred (spec §7): `codex` parser (needs a real `codex exec --json` capture on a host that has `codex`), kiro parsers (needs a capture on the other host), cost estimation, quota-aware scheduling, roster generation from `host-capabilities.json`, configurable supervisor default timeout, roster-level tool-permission checks, cross-agent token comparability rules in the scorer.
-- Phase 6 deferred: SSE event timestamps/node tags, `GoalRunner` recording, governance wiring for configured subprocess agents (must not trust `agent_reported` usage), OTel/Langfuse export, prompt redaction.
-- First evaluation (`docs/evaluations/2026-12-02-repo-crud-first-run.md`) found the verify contract mismatch (plan never states the test command); not yet specified or fixed.
+- Phase 7 deferred (spec §7): `codex` parser (`codex exec --json`), kiro parsers, quota-aware scheduling, configurable supervisor default timeout, roster-level tool-permission checks, cross-agent token comparability rules in the scorer.
+- Phase 6 deferred: SSE event timestamps/node tags, `GoalRunner` recording, governance wiring for configured subprocess agents (must not trust `agent_reported` usage).
+
+## Done (2026-12-15, `pi-workflow` integration)
+- Added `scripts/generate-agents-config.py` + unit tests to generate `SubprocessAgentDefinition`-compatible `agents.json` rosters (`kiro`, `agy`, `direct`) from `pi-workflow/catalog.json`.
+- Added `scripts/eval/export-langfuse.py` + unit tests to export `record.json` / eval bundles to local Langfuse with deterministic `uuid5` IDs, secret redaction, `catalog.json` pricing fallback, and efficiency/quality scores (`workflow_success`, `node_success_rate`, `verify_passed`, `cache_hit_rate`).
+- Fixed the `examples/repo-crud` verify contract mismatch: added `verify_cmd` to `task.json`/`task-unittest.json` and wired `verify_cmd` + `verify -> review` (`test_result`) into `crud-workflow.json`.
 
 ## Done (2026-12-03, Phase 7 branch)
 - `UsageParser` trait injected into `SubprocessAdapter` (`PlainText`, `ClaudeStreamJson`, `AgyJson`), shared bounds module, `output_format: agy_json`, `fail_on_permission_denial` (Claude `permission_denials` and agy `denied_actions` recorded as `permission_denied_count`/`permission_denied_tools`, never tool input).
@@ -56,7 +59,7 @@ Phase 7 branch review (two fresh reviewers, optional `agy`). Not merged, not pus
 
 ## Standing decisions
 - **Architecture:** Option B (Tokio + Apalis + Rig + custom Agent Adapters + ACP/A2A/MCP + PostgreSQL + Axum).
-- **Subagent policy (updated 2026-12-02):** Use outside subagents (`~/.agent-skills-setup/outside-agent.sh run --purpose delegate --allow-edits --timeout 1200 --from gemini`) for implementation waves starting with Phase 4 fixes and Phase 5; keep both inner (`agy`) and outside (`claude-kiro` / `codex-kiro`) subagents for planning review and whole-branch code review; concurrency cap <= 3.
+- **Subagent policy (updated 2026-12-15):** Use outside subagents (`~/Project/pi-workflow/scripts/outside-agent.sh run --purpose delegate --allow-edits --from gemini`) for implementation waves; keep both inner and outside (`claude-kiro` / `codex-kiro`) subagents for planning review and whole-branch code review; concurrency cap <= 3.
 - **Toolchain DI:** `scripts/cargo-run.sh` injects `scripts/runners/rustup.sh` (default) or `scripts/runners/docker.sh`, driven by `rust-toolchain.toml` and invoked by stateless `./init.sh`.
 - **Runtime DI:** `SubprocessAdapter` accepts `Arc<dyn CommandRunner>` (`LocalCommandRunner` default).
 - **Phase 2 DAG & Queue:** Use `petgraph::stable_graph::StableDiGraph` + `WorkflowExecutor` for runtime-dynamic, JSON-serializable, checkpointed DAGs (ready for Phase 3 dynamic planning/replanning) rather than `apalis-workflow`'s compile-time tuple DAGs, with `apalis` / `apalis-postgres` handling durable job queuing and worker dispatch.

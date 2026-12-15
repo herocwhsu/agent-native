@@ -19,6 +19,7 @@ fi
 ./scripts/tests/test-record-run.sh
 ./scripts/tests/test-example-wrappers.sh
 ./scripts/tests/test-scan-host.sh
+python3 -m unittest ./scripts/tests/test_generate_agents_config.py ./scripts/tests/test_export_langfuse.py
 ./scripts/cargo-run.sh ${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"} fmt --all -- --check
 ./scripts/cargo-run.sh ${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"} clippy --workspace --all-targets -- -D warnings
 ./scripts/cargo-run.sh ${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"} test --workspace
