@@ -147,6 +147,15 @@ class TestExportLangfuse(unittest.TestCase):
         self.assertEqual(h_cf["CF-Access-Client-Id"], "cf-id")
         self.assertEqual(h_cf["CF-Access-Client-Secret"], "cf-secret")
 
+    def test_batch_to_otlp_payload_converts_trace_and_nodes(self):
+        batch = self.mod.build_langfuse_batch(SAMPLE_RECORD, pricing_rules=PRICING_RULES)
+        otlp = self.mod.batch_to_otlp_payload(batch)
+        spans = otlp["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        # 1 root trace span + 1 generation (plan) + 1 span (verify)
+        self.assertEqual(len(spans), 3)
+        self.assertEqual(len(spans[0]["traceId"]), 32)
+        self.assertEqual(spans[1]["parentSpanId"], spans[0]["spanId"])
+
 
 if __name__ == "__main__":
     unittest.main()

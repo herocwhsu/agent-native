@@ -367,7 +367,7 @@ def build_langfuse_batch(
     return events
 
 
-def load_langfuse_creds(env_file: pathlib.Path) -> tuple[str, str, str, str, str]:
+def load_langfuse_creds(env_file: pathlib.Path) -> tuple[str, str, str, str, str, str]:
     vals: dict[str, str] = {}
     if env_file.is_file():
         for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -381,7 +381,138 @@ def load_langfuse_creds(env_file: pathlib.Path) -> tuple[str, str, str, str, str
     sk = (os.environ.get("LANGFUSE_SECRET_KEY") or vals.get("LANGFUSE_SECRET_KEY") or "").strip()
     cf_id = (os.environ.get("CF_ACCESS_CLIENT_ID") or vals.get("CF_ACCESS_CLIENT_ID") or "").strip()
     cf_secret = (os.environ.get("CF_ACCESS_CLIENT_SECRET") or vals.get("CF_ACCESS_CLIENT_SECRET") or "").strip()
-    return host, pk, sk, cf_id, cf_secret
+    raw_mode = (os.environ.get("LANGFUSE_API_MODE") or vals.get("LANGFUSE_API_MODE") or "ingestion").strip().lower()
+    api_mode = "otel" if raw_mode in ("otel", "v4") else "ingestion"
+    return host, pk, sk, cf_id, cf_secret, api_mode
+
+
+def _to_hex_id(raw: Any, length: int) -> str:
+    clean = re.sub(r"[^0-9a-f]", "", str(raw or "").lower())
+    if len(clean) >= length:
+        return clean[:length]
+    return (clean + uuid.uuid4().hex)[:length]
+
+
+def _iso_to_unix_nano(raw: Any) -> str:
+    if isinstance(raw, str) and raw.strip():
+        try:
+            dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return str(int(dt.timestamp() * 1_000_000_000))
+        except ValueError:
+            pass
+    return str(int(datetime.now(timezone.utc).timestamp() * 1_000_000_000))
+
+
+def _otlp_attr(key: str, value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return {"key": key, "value": {"boolValue": value}}
+    if isinstance(value, int):
+        return {"key": key, "value": {"intValue": str(value)}}
+    if isinstance(value, float):
+        return {"key": key, "value": {"doubleValue": value}}
+    if isinstance(value, list):
+        return {"key": key, "value": {"arrayValue": {"values": [{"stringValue": str(v)} for v in value]}}}
+    return {"key": key, "value": {"stringValue": value if isinstance(value, str) else json.dumps(value)}}
+
+
+def batch_to_otlp_payload(batch: list[dict[str, Any]]) -> dict[str, Any] | None:
+    trace_meta: dict[str, dict[str, Any]] = {}
+    for ev in batch:
+        if ev.get("type") == "trace-create":
+            b = ev.get("body") or {}
+            tid = str(b.get("id") or "")
+            if tid:
+                trace_meta[tid] = {**trace_meta.get(tid, {}), **b}
+
+    spans: list[dict[str, Any]] = []
+    for raw_tid, b in trace_meta.items():
+        trace_id = _to_hex_id(raw_tid, 32)
+        root_span_id = _to_hex_id(raw_tid, 16)
+        attrs: list[dict[str, Any]] = []
+        for k, v in (
+            ("langfuse.observation.type", "span"),
+            ("langfuse.trace.name", b.get("name")),
+            ("langfuse.session.id", b.get("sessionId")),
+            ("langfuse.trace.tags", b.get("tags") if b.get("tags") else None),
+        ):
+            a = _otlp_attr(k, v)
+            if a:
+                attrs.append(a)
+        for mk, mv in (b.get("metadata") or {}).items():
+            a = _otlp_attr(f"langfuse.trace.metadata.{mk}", mv)
+            if a:
+                attrs.append(a)
+        ts_ns = _iso_to_unix_nano(b.get("timestamp"))
+        spans.append({
+            "traceId": trace_id,
+            "spanId": root_span_id,
+            "name": str(b.get("name") or "agent-native:workflow"),
+            "kind": 1,
+            "startTimeUnixNano": ts_ns,
+            "endTimeUnixNano": ts_ns,
+            "attributes": attrs,
+        })
+
+    for ev in batch:
+        etype = ev.get("type")
+        if etype not in ("generation-create", "span-create"):
+            continue
+        b = ev.get("body") or {}
+        raw_tid = str(b.get("traceId") or "")
+        if not raw_tid:
+            continue
+        trace_id = _to_hex_id(raw_tid, 32)
+        span_id = _to_hex_id(b.get("id") or ev.get("id"), 16)
+        parent_span_id = _to_hex_id(raw_tid, 16) if raw_tid in trace_meta else None
+        attrs = []
+        for k, v in (
+            ("langfuse.observation.type", "generation" if etype == "generation-create" else "span"),
+            ("langfuse.observation.model.name", b.get("model")),
+            ("langfuse.observation.level", b.get("level")),
+            ("langfuse.observation.input", b.get("input")),
+            ("langfuse.observation.output", b.get("output")),
+        ):
+            a = _otlp_attr(k, v)
+            if a:
+                attrs.append(a)
+        if isinstance(b.get("usageDetails"), dict) and b["usageDetails"]:
+            a = _otlp_attr("langfuse.observation.usage_details", json.dumps(b["usageDetails"]))
+            if a:
+                attrs.append(a)
+        usage = b.get("usage")
+        if isinstance(usage, dict) and isinstance(usage.get("totalCost"), (int, float)):
+            a = _otlp_attr("langfuse.observation.cost_details", json.dumps({"total": usage["totalCost"]}))
+            if a:
+                attrs.append(a)
+        for mk, mv in (b.get("metadata") or {}).items():
+            a = _otlp_attr(f"langfuse.observation.metadata.{mk}", mv)
+            if a:
+                attrs.append(a)
+        span_obj: dict[str, Any] = {
+            "traceId": trace_id,
+            "spanId": span_id,
+            "name": str(b.get("name") or etype),
+            "kind": 1,
+            "startTimeUnixNano": _iso_to_unix_nano(b.get("startTime") or ev.get("timestamp")),
+            "endTimeUnixNano": _iso_to_unix_nano(b.get("endTime") or b.get("startTime") or ev.get("timestamp")),
+            "attributes": attrs,
+        }
+        if parent_span_id and parent_span_id != span_id:
+            span_obj["parentSpanId"] = parent_span_id
+        spans.append(span_obj)
+
+    if not spans:
+        return None
+    return {
+        "resourceSpans": [{
+            "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "agent-native"}}]},
+            "scopeSpans": [{"scope": {"name": "agent-native/export-langfuse"}, "spans": spans}],
+        }]
+    }
 
 
 def build_push_headers(pk: str, sk: str, cf_id: str = "", cf_secret: str = "") -> dict[str, str]:
@@ -405,13 +536,45 @@ def push_batch(
     *,
     cf_id: str = "",
     cf_secret: str = "",
+    api_mode: str = "ingestion",
     timeout: float = 10.0,
 ) -> int:
+    headers = build_push_headers(pk, sk, cf_id, cf_secret)
+    if api_mode == "otel":
+        status = 200
+        otlp = batch_to_otlp_payload(batch)
+        if otlp:
+            req = urllib.request.Request(
+                f"{host}/api/public/otel/v1/traces",
+                data=json.dumps(otlp).encode("utf-8"),
+                headers={**headers, "x-langfuse-ingestion-version": "4"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status = int(resp.status)
+        scores = []
+        for ev in batch:
+            if ev.get("type") == "score-create":
+                b = dict(ev.get("body") or {})
+                if b.get("traceId"):
+                    b["traceId"] = _to_hex_id(b["traceId"], 32)
+                scores.append({**ev, "body": b})
+        if scores:
+            req = urllib.request.Request(
+                f"{host}/api/public/ingestion",
+                data=json.dumps({"batch": scores}).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status = int(resp.status)
+        return status
+
     payload = json.dumps({"batch": batch}).encode("utf-8")
     req = urllib.request.Request(
         f"{host}/api/public/ingestion",
         data=payload,
-        headers=build_push_headers(pk, sk, cf_id, cf_secret),
+        headers=headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -465,11 +628,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(summary, indent=2))
         return 0
 
-    host, pk, sk, cf_id, cf_secret = load_langfuse_creds(args.langfuse_env)
+    host, pk, sk, cf_id, cf_secret, api_mode = load_langfuse_creds(args.langfuse_env)
     if not host or not pk.startswith("pk-lf-") or not sk.startswith("sk-lf-"):
         print("error: Langfuse credentials not configured", file=sys.stderr)
         return 2
-    status = push_batch(host, pk, sk, batch, cf_id=cf_id, cf_secret=cf_secret)
+    status = push_batch(host, pk, sk, batch, cf_id=cf_id, cf_secret=cf_secret, api_mode=api_mode)
     print(f"pushed {len(batch)} events to {host} (HTTP {status})")
     return 0
 
