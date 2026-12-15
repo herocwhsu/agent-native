@@ -57,6 +57,15 @@ run_codex_review() {
   local pass="${1:-}"
   enter_target
   local args=(exec --skip-git-repo-check -s read-only)
+  if [[ " $pass " == *" OPENAI_BASE_URL "* ]] && [ -n "${OPENAI_BASE_URL:-}" ]; then
+    args+=(
+      -c model_provider=kiro
+      -c model_providers.kiro.name=Kiro
+      -c "model_providers.kiro.base_url=${OPENAI_BASE_URL}"
+      -c model_providers.kiro.env_key=OPENAI_API_KEY
+      -c model_providers.kiro.wire_api=responses
+    )
+  fi
   if [ -n "$MODEL_VALUE" ]; then
     args+=(-m "$MODEL_VALUE")
   fi

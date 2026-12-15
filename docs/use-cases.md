@@ -218,3 +218,57 @@ Check what a host can run, then record it with a run:
 ```
 
 The scan reports binary, login, version, usage format, agy models and quota, and for kiro agents whether the gateway answers and the variable names are set (never values). `record-run.sh` exits 4 if a gateway key value appears anywhere in the bundle.
+
+---
+
+## 7. Integrating with `pi-workflow` & Langfuse
+
+Use `pi-workflow` as the single source of truth for models, pricing, and observability while `agent-native` executes durable multi-agent DAGs (`Pi → agent-native → worker CLIs`).
+
+1. **Generate `agents.json` from `pi-workflow/catalog.json`:**
+   ```bash
+   python3 ./scripts/generate-agents-config.py \
+     --backend kiro \
+     --out /tmp/agents-kiro.json
+   # Backends: kiro (claude-kiro + codex-kiro), agy, or direct (claude + codex)
+   ```
+
+2. **Boot `agent-native-server` with `kiro-gateway` env vars & run a recorded pipeline:**
+   ```bash
+   PROXY_KEY="$(security find-generic-password -s "agent-skills-setup:kiro-gateway" -a "proxy-key" -w)"
+   export ANTHROPIC_BASE_URL="http://localhost:7788"
+   export ANTHROPIC_API_KEY="$PROXY_KEY"
+   export OPENAI_BASE_URL="http://localhost:7788/v1"
+   export OPENAI_API_KEY="$PROXY_KEY"
+   export TARGET_REPO=/path/to/your/target-repo
+
+   export AGENT_NATIVE_SERVER="http://127.0.0.1:8080"
+   export AGENT_NATIVE_TOKEN="change-me-dev-token"
+
+   ./target/debug/agent-native-server \
+     --bind 127.0.0.1:8080 \
+     --api-token "$AGENT_NATIVE_TOKEN" \
+     --no-fail-fast \
+     --agents-config /tmp/agents-kiro.json
+   ```
+   `examples/repo-crud/task.json` specifies `"verify_cmd"`, which flows into `plan`, `implement`, and `verify` (`scripts/test.sh` executes single-line `verify_cmd` from stdin when `TEST_CMD` is unset), and `verify` feeds `test_result` into `review`:
+   ```bash
+   ./scripts/eval/record-run.sh \
+     --bundle-dir /tmp/eval-bundles/run-kiro \
+     --target-repo "$TARGET_REPO" \
+     --workflow ./examples/repo-crud/crud-workflow.json \
+     --context ./examples/repo-crud/task.json \
+     --roster /tmp/agents-kiro.json \
+     --label "repo-crud-kiro" \
+     --host-label "local-mac"
+   ```
+
+3. **Export the recorded bundle to Langfuse (idempotent, redacted, `catalog.json` pricing fallback):**
+   ```bash
+   # Preview summary & scores without network calls
+   python3 ./scripts/eval/export-langfuse.py /tmp/eval-bundles/run-kiro
+
+   # Push to local Langfuse (reads ~/.pi/agent/langfuse.env)
+   python3 ./scripts/eval/export-langfuse.py /tmp/eval-bundles/run-kiro --push
+   ```
+   Emits `agent-native:<workflow>` traces, per-node generations/spans, and deterministic scores (`workflow_success`, `node_success_rate`, `verify_passed`, `cache_hit_rate`). Re-running `--push` on the same bundle is idempotent via `uuid5` event IDs.

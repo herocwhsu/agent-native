@@ -304,4 +304,6 @@ Global CLI flags for `agent-native-cli`:
 - **Goal evaluator default:** `--planner-agent` pairs with `CriteriaEvaluator([RequireAllNodesCompleted])`; custom `AgentGoalEvaluator` / `CompositeEvaluator` setups can be embedded in Rust via `ServerState::with_goal_runner`.
 - **Workflow status output:** `GET /api/v1/workflows/{run_id}` returns `WorkflowRunRecord` summary status; individual node execution results are stored in `StateStore` (`load_checkpoint`) and streamed live via `/api/v1/events/stream`.
 
-See [`docs/use-cases.md`](docs/use-cases.md) for detailed walkthroughs covering existing-repo CRUD, greenfield `GoalRunner` loops, remote A2A agents, and Rust embedding.
+- **Integration with `pi-workflow` & Langfuse:** Generate `agents.json` from `~/Project/pi-workflow/catalog.json` via `scripts/generate-agents-config.py --backend kiro|agy|direct`, and export recorded bundles (`record-run.sh` / `workflow record`) into local Langfuse via `scripts/eval/export-langfuse.py <bundle> --push` (idempotent `uuid5` IDs, secret redaction, `catalog.json` pricing fallback, and efficiency/quality scores).
+
+See [`docs/use-cases.md`](docs/use-cases.md) for detailed walkthroughs covering existing-repo CRUD, greenfield `GoalRunner` loops, remote A2A agents, Rust embedding, and [`pi-workflow` + Langfuse integration](docs/use-cases.md#7-integrating-with-pi-workflow--langfuse).
