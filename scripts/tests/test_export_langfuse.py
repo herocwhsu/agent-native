@@ -140,6 +140,13 @@ class TestExportLangfuse(unittest.TestCase):
         self.assertIsNone(meta_gen["body"]["input"])
         self.assertIsNone(meta_gen["body"]["output"])
 
+    def test_cf_access_headers_optional(self):
+        h_no_cf = self.mod.build_push_headers("pk-lf-1", "sk-lf-1")
+        self.assertNotIn("CF-Access-Client-Id", h_no_cf)
+        h_cf = self.mod.build_push_headers("pk-lf-1", "sk-lf-1", "cf-id", "cf-secret")
+        self.assertEqual(h_cf["CF-Access-Client-Id"], "cf-id")
+        self.assertEqual(h_cf["CF-Access-Client-Secret"], "cf-secret")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -367,7 +367,7 @@ def build_langfuse_batch(
     return events
 
 
-def load_langfuse_creds(env_file: pathlib.Path) -> tuple[str, str, str]:
+def load_langfuse_creds(env_file: pathlib.Path) -> tuple[str, str, str, str, str]:
     vals: dict[str, str] = {}
     if env_file.is_file():
         for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -379,16 +379,35 @@ def load_langfuse_creds(env_file: pathlib.Path) -> tuple[str, str, str]:
     host = (os.environ.get("LANGFUSE_HOST") or os.environ.get("LANGFUSE_BASE_URL") or vals.get("LANGFUSE_HOST") or vals.get("LANGFUSE_BASE_URL") or "").strip().rstrip("/")
     pk = (os.environ.get("LANGFUSE_PUBLIC_KEY") or vals.get("LANGFUSE_PUBLIC_KEY") or "").strip()
     sk = (os.environ.get("LANGFUSE_SECRET_KEY") or vals.get("LANGFUSE_SECRET_KEY") or "").strip()
-    return host, pk, sk
+    cf_id = (os.environ.get("CF_ACCESS_CLIENT_ID") or vals.get("CF_ACCESS_CLIENT_ID") or "").strip()
+    cf_secret = (os.environ.get("CF_ACCESS_CLIENT_SECRET") or vals.get("CF_ACCESS_CLIENT_SECRET") or "").strip()
+    return host, pk, sk, cf_id, cf_secret
 
 
-def push_batch(host: str, pk: str, sk: str, batch: list[dict[str, Any]], timeout: float = 10.0) -> int:
+def build_push_headers(pk: str, sk: str, cf_id: str = "", cf_secret: str = "") -> dict[str, str]:
     auth = base64.b64encode(f"{pk}:{sk}".encode("utf-8")).decode("ascii")
+    headers = {"Content-Type": "application/json", "Authorization": f"Basic {auth}"}
+    if cf_id and cf_secret:
+        headers["CF-Access-Client-Id"] = cf_id
+        headers["CF-Access-Client-Secret"] = cf_secret
+    return headers
+
+
+def push_batch(
+    host: str,
+    pk: str,
+    sk: str,
+    batch: list[dict[str, Any]],
+    *,
+    cf_id: str = "",
+    cf_secret: str = "",
+    timeout: float = 10.0,
+) -> int:
     payload = json.dumps({"batch": batch}).encode("utf-8")
     req = urllib.request.Request(
         f"{host}/api/public/ingestion",
         data=payload,
-        headers={"Content-Type": "application/json", "Authorization": f"Basic {auth}"},
+        headers=build_push_headers(pk, sk, cf_id, cf_secret),
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -442,11 +461,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(summary, indent=2))
         return 0
 
-    host, pk, sk = load_langfuse_creds(args.langfuse_env)
+    host, pk, sk, cf_id, cf_secret = load_langfuse_creds(args.langfuse_env)
     if not host or not pk.startswith("pk-lf-") or not sk.startswith("sk-lf-"):
         print("error: Langfuse credentials not configured", file=sys.stderr)
         return 2
-    status = push_batch(host, pk, sk, batch)
+    status = push_batch(host, pk, sk, batch, cf_id=cf_id, cf_secret=cf_secret)
     print(f"pushed {len(batch)} events to {host} (HTTP {status})")
     return 0
 
