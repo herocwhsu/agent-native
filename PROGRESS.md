@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state
-Phases 0–7 are on `main` (Phase 6 `3108a9f`, Phase 7 `519f741`, pushed). `pi-workflow` integration added: catalog-driven `agents.json` generator (`scripts/generate-agents-config.py`), `workflow record → Langfuse` exporter (`scripts/eval/export-langfuse.py`), and `examples/repo-crud/` `verify_cmd` + `verify -> review` contract fix.
+Phases 0–7 are on `main` (Phase 6 `3108a9f`, Phase 7 `519f741`). `pi-workflow` integration is current: the roster generator reads canonical `outsideAgents` keys (`kiro-gw:claude|gpt`, `agy:gemini`, `direct:claude|gpt`) from `pi-workflow/catalog.json`, and `scripts/eval/export-langfuse.py` pushes bundles to Langfuse through ingestion or OTLP v4 (`LANGFUSE_API_MODE=otel`) with a `harness:agent-native` tag. `docs/use-cases.md` §7 has the integration flow chart.
 
 ## In flight
 None.
@@ -9,6 +9,11 @@ None.
 ## Open items
 - Phase 7 deferred (spec §7): `codex` parser (`codex exec --json`), kiro parsers, quota-aware scheduling, configurable supervisor default timeout, roster-level tool-permission checks, cross-agent token comparability rules in the scorer.
 - Phase 6 deferred: SSE event timestamps/node tags, `GoalRunner` recording, governance wiring for configured subprocess agents (must not trust `agent_reported` usage).
+
+## Done (2026-12-16, `pi-workflow` alignment)
+- `generate-agents-config.py` looked up retired catalog keys (`claude-kiro`, `codex-kiro`, `agy`, `claude`, `codex`) and silently used hardcoded models; it now reads the canonical keys, and the test uses catalog-only model names so a lookup miss fails.
+- `export-langfuse.py` sends OTLP v4 traces when `LANGFUSE_API_MODE=otel|v4` (scores still use `/api/public/ingestion`) and tags root traces `harness:agent-native`.
+- `docs/use-cases.md` §7 gained a mermaid flow chart (catalog → roster → server → worker CLIs → export → Langfuse).
 
 ## Done (2026-12-15, `pi-workflow` integration)
 - Added `scripts/generate-agents-config.py` + unit tests to generate `SubprocessAgentDefinition`-compatible `agents.json` rosters (`kiro`, `agy`, `direct`) from `pi-workflow/catalog.json`.
