@@ -225,12 +225,24 @@ The scan reports binary, login, version, usage format, agy models and quota, and
 
 Use `pi-workflow` as the single source of truth for models, pricing, and observability while `agent-native` executes durable multi-agent DAGs (`Pi → agent-native → worker CLIs`).
 
+```mermaid
+flowchart LR
+  Pi[Pi session] -->|heavy or unattended pipeline| AN[agent-native server]
+  CAT[(pi-workflow catalog.json<br/>outsideAgents: runner:family)] -->|generate-agents-config.py| AJ[agents.json roster]
+  AJ --> AN
+  AN -->|worker CLIs| GW[claude / codex via kiro-gateway :7788]
+  AN -->|worker CLIs| AG[agy]
+  AN -->|worker CLIs| DR[claude / codex direct login]
+  AN -->|record-run.sh bundle| EX[export-langfuse.py<br/>tag harness:agent-native]
+  EX -->|OTLP v4 when LANGFUSE_API_MODE=otel,<br/>else ingestion| LF[(Langfuse)]
+```
+
 1. **Generate `agents.json` from `pi-workflow/catalog.json`:**
    ```bash
    python3 ./scripts/generate-agents-config.py \
      --backend kiro \
      --out /tmp/agents-kiro.json
-   # Backends: kiro (claude-kiro + codex-kiro), agy, or direct (claude + codex)
+   # Backends: kiro (kiro-gw:claude + kiro-gw:gpt), agy (agy:gemini), or direct (direct:claude + direct:gpt)
    ```
 
 2. **Boot `agent-native-server` with `kiro-gateway` env vars & run a recorded pipeline:**
