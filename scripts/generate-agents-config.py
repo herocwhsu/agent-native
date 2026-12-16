@@ -55,9 +55,9 @@ def build_agents_config(
     sd = scripts_dir.rstrip("/")
 
     if backend == "kiro":
-        planner_model = _model(outside, "claude-kiro", "better", "claude-opus-5.5")
-        coder_model = _model(outside, "claude-kiro", "normal", "claude-sonnet-5.5")
-        reviewer_model = _model(outside, "codex-kiro", "better", "gpt-5.6-terra")
+        planner_model = _model(outside, "kiro-gw:claude", "better", "claude-opus-5.5")
+        coder_model = _model(outside, "kiro-gw:claude", "normal", "claude-sonnet-5.5")
+        reviewer_model = _model(outside, "kiro-gw:gpt", "better", "gpt-5.6-terra")
         agents = [
             {
                 "kind": "subprocess",
@@ -92,9 +92,9 @@ def build_agents_config(
             },
         ]
     elif backend == "agy":
-        planner_model = _model(outside, "agy", "better", "gemini-4-neon-medium")
-        coder_model = _model(outside, "agy", "normal", "gemini-4-hydrogen-medium")
-        reviewer_model = _model(outside, "agy", "better", "gemini-4-neon-medium")
+        planner_model = _model(outside, "agy:gemini", "better", "gemini-4-neon-medium")
+        coder_model = _model(outside, "agy:gemini", "normal", "gemini-4-hydrogen-medium")
+        reviewer_model = _model(outside, "agy:gemini", "better", "gemini-4-neon-medium")
         agents = [
             {
                 "kind": "subprocess",
@@ -131,9 +131,9 @@ def build_agents_config(
             },
         ]
     elif backend == "direct":
-        planner_model = _model(outside, "claude", "better", "opus")
-        coder_model = _model(outside, "claude", "normal", "sonnet")
-        reviewer_model = _model(outside, "codex", "better", "gpt-5.6-terra")
+        planner_model = _model(outside, "direct:claude", "better", "opus")
+        coder_model = _model(outside, "direct:claude", "normal", "sonnet")
+        reviewer_model = _model(outside, "direct:gpt", "better", "gpt-5.6-terra")
         agents = [
             {
                 "kind": "subprocess",

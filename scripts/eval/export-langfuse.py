@@ -277,7 +277,7 @@ def build_langfuse_batch(
                 },
             })
 
-    tags = ["agent-native", f"status:{run_status}"]
+    tags = ["agent-native", "harness:agent-native", f"status:{run_status}"]
     if manifest and manifest.get("host_label"):
         tags.append(f"host:{manifest['host_label']}")
 

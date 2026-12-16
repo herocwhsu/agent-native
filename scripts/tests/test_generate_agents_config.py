@@ -20,11 +20,11 @@ def load_module():
 SAMPLE_CATALOG = {
     "schemaVersion": 1,
     "outsideAgents": {
-        "claude-kiro": {"better": "claude-opus-5.5", "normal": "claude-sonnet-5.5"},
-        "codex-kiro": {"better": "gpt-5.6-terra", "normal": "gpt-6-luna"},
-        "claude": {"better": "opus", "normal": "sonnet"},
-        "codex": {"better": "gpt-5.6-terra", "normal": "gpt-6-luna"},
-        "agy": {"better": "gemini-4-neon-medium", "normal": "gemini-4-hydrogen-medium"},
+        "kiro-gw:claude": {"better": "cat-claude-better", "normal": "cat-claude-normal"},
+        "kiro-gw:gpt": {"better": "cat-gpt-better", "normal": "cat-gpt-normal"},
+        "direct:claude": {"better": "cat-direct-claude-better", "normal": "cat-direct-claude-normal"},
+        "direct:gpt": {"better": "cat-direct-gpt-better", "normal": "cat-direct-gpt-normal"},
+        "agy:gemini": {"better": "cat-agy-better", "normal": "cat-agy-normal"},
     },
 }
 
@@ -37,11 +37,11 @@ class TestGenerateAgentsConfig(unittest.TestCase):
         cfg = self.mod.build_agents_config(SAMPLE_CATALOG, backend="kiro")
         by_id = {a["agent_id"]: a for a in cfg["agents"]}
         self.assertEqual(set(by_id.keys()), {"planner", "coder", "reviewer", "tester"})
-        self.assertEqual(by_id["planner"]["env"]["MODEL"], "claude-opus-5.5")
+        self.assertEqual(by_id["planner"]["env"]["MODEL"], "cat-claude-better")
         self.assertEqual(by_id["planner"]["output_format"], "claude_stream_json")
         self.assertTrue(by_id["planner"]["fail_on_permission_denial"])
-        self.assertEqual(by_id["coder"]["env"]["MODEL"], "claude-sonnet-5.5")
-        self.assertEqual(by_id["reviewer"]["env"]["MODEL"], "gpt-5.6-terra")
+        self.assertEqual(by_id["coder"]["env"]["MODEL"], "cat-claude-normal")
+        self.assertEqual(by_id["reviewer"]["env"]["MODEL"], "cat-gpt-better")
         for agent in cfg["agents"]:
             self.assertTrue(set(agent.keys()).issubset(self.mod.ALLOWED_KEYS))
 
@@ -49,7 +49,7 @@ class TestGenerateAgentsConfig(unittest.TestCase):
         agy_cfg = self.mod.build_agents_config(SAMPLE_CATALOG, backend="agy")
         by_id = {a["agent_id"]: a for a in agy_cfg["agents"]}
         self.assertEqual(by_id["planner"]["output_format"], "agy_json")
-        self.assertEqual(by_id["coder"]["env"]["MODEL"], "gemini-4-hydrogen-medium")
+        self.assertEqual(by_id["coder"]["env"]["MODEL"], "cat-agy-normal")
 
         with tempfile.TemporaryDirectory() as tmp:
             cat_path = pathlib.Path(tmp) / "catalog.json"
@@ -59,7 +59,7 @@ class TestGenerateAgentsConfig(unittest.TestCase):
             self.assertEqual(rc, 0)
             written = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(len(written["agents"]), 4)
-            self.assertEqual(written["agents"][0]["env"]["MODEL"], "opus")
+            self.assertEqual(written["agents"][0]["env"]["MODEL"], "cat-direct-claude-better")
 
 
 if __name__ == "__main__":
