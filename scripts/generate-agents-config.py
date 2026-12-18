@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate an agent-native agents.json roster from pi-workflow/catalog.json.
+"""Generate an agent-native agents.json roster from h2-workflow/catalog.json.
 
-Single source of truth: reads model names from pi-workflow's catalog.json
+Single source of truth: reads model names from h2-workflow's catalog.json
 (`outsideAgents`) and emits a SubprocessAgentDefinition-compatible agents.json
 matching apps/worker/src/lib.rs (#[serde(deny_unknown_fields)]).
 """
@@ -15,7 +15,7 @@ import pathlib
 import sys
 from typing import Any
 
-DEFAULT_CATALOG = pathlib.Path.home() / "Project" / "pi-workflow" / "catalog.json"
+DEFAULT_CATALOG = pathlib.Path.home() / "Project" / "h2-workflow" / "catalog.json"
 
 ALLOWED_KEYS = frozenset({
     "kind",
@@ -188,12 +188,12 @@ def build_agents_config(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Generate agent-native agents.json from pi-workflow/catalog.json")
+    parser = argparse.ArgumentParser(description="Generate agent-native agents.json from h2-workflow/catalog.json")
     parser.add_argument(
         "--catalog",
         type=pathlib.Path,
-        default=pathlib.Path(os.environ.get("PI_WORKFLOW_CATALOG", str(DEFAULT_CATALOG))),
-        help="Path to pi-workflow/catalog.json",
+        default=pathlib.Path(os.environ.get("H2_WORKFLOW_CATALOG", os.environ.get("PI_WORKFLOW_CATALOG", str(DEFAULT_CATALOG)))),
+        help="Path to h2-workflow/catalog.json",
     )
     parser.add_argument("--backend", choices=("kiro", "agy", "direct"), default="kiro")
     parser.add_argument("--scripts-dir", default="./examples/repo-crud/scripts")

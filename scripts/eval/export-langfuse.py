@@ -2,7 +2,7 @@
 """Export an agent-native workflow record (or eval bundle) to Langfuse.
 
 Uses deterministic uuid5 event IDs (idempotent re-runs), redacts common secret
-patterns before export, and falls back to pi-workflow/catalog.json pricing when
+patterns before export, and falls back to h2-workflow/catalog.json pricing when
 a node reports tokens without agent-reported cost_usd.
 """
 
@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 NAMESPACE = uuid.UUID("8b2d9a40-6f3e-4c1b-9a2d-5e1f7c8a9b01")
-DEFAULT_CATALOG = pathlib.Path.home() / "Project" / "pi-workflow" / "catalog.json"
+DEFAULT_CATALOG = pathlib.Path.home() / "Project" / "h2-workflow" / "catalog.json"
 DEFAULT_LANGFUSE_ENV = pathlib.Path.home() / ".pi" / "agent" / "langfuse.env"
 MAX_CHARS = 8000
 
@@ -587,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--catalog",
         type=pathlib.Path,
-        default=pathlib.Path(os.environ.get("PI_WORKFLOW_CATALOG", str(DEFAULT_CATALOG))),
+        default=pathlib.Path(os.environ.get("H2_WORKFLOW_CATALOG", os.environ.get("PI_WORKFLOW_CATALOG", str(DEFAULT_CATALOG)))),
     )
     parser.add_argument(
         "--langfuse-env",

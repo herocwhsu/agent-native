@@ -221,14 +221,14 @@ The scan reports binary, login, version, usage format, agy models and quota, and
 
 ---
 
-## 7. Integrating with `pi-workflow` & Langfuse
+## 7. Integrating with `h2-workflow` & Langfuse
 
-Use `pi-workflow` as the single source of truth for models, pricing, and observability while `agent-native` executes durable multi-agent DAGs (`Pi → agent-native → worker CLIs`).
+Use `h2-workflow` as the single source of truth for models, pricing, and observability while `agent-native` executes durable multi-agent DAGs (`Pi → agent-native → worker CLIs`).
 
 ```mermaid
 flowchart LR
   Pi[Pi session] -->|heavy or unattended pipeline| AN[agent-native server]
-  CAT[(pi-workflow catalog.json<br/>outsideAgents: runner:family)] -->|generate-agents-config.py| AJ[agents.json roster]
+  CAT[(h2-workflow catalog.json<br/>outsideAgents: runner:family)] -->|generate-agents-config.py| AJ[agents.json roster]
   AJ --> AN
   AN -->|worker CLIs| GW[claude / codex via kiro-gateway :7788]
   AN -->|worker CLIs| AG[agy]
@@ -237,7 +237,7 @@ flowchart LR
   EX -->|OTLP v4 when LANGFUSE_API_MODE=otel,<br/>else ingestion| LF[(Langfuse)]
 ```
 
-1. **Generate `agents.json` from `pi-workflow/catalog.json`:**
+1. **Generate `agents.json` from `h2-workflow/catalog.json`:**
    ```bash
    python3 ./scripts/generate-agents-config.py \
      --backend kiro \
@@ -247,7 +247,7 @@ flowchart LR
 
 2. **Boot `agent-native-server` with `kiro-gateway` env vars & run a recorded pipeline:**
    ```bash
-   PROXY_KEY="$(security find-generic-password -s "agent-skills-setup:kiro-gateway" -a "proxy-key" -w)"
+   PROXY_KEY="$("${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/bin/agent-cred" get kiro-gateway proxy-key)"
    export ANTHROPIC_BASE_URL="http://localhost:7788"
    export ANTHROPIC_API_KEY="$PROXY_KEY"
    export OPENAI_BASE_URL="http://localhost:7788/v1"
