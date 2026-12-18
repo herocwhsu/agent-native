@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "project": {
+    "name": "agent-native"
+  },
+  "stack": ["rust", "python"],
+  "skills": [],
+  "semgrep": {
+    "extends": ["rust", "python"],
+    "exclude": ["target/**", "scripts/tests/**"]
+  },
+  "verify": [
+    "cargo test --workspace",
+    "python3 -m unittest discover -s scripts/tests -p 'test_*.py'"
+  ]
+}
