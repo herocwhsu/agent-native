@@ -10,7 +10,6 @@
     "exclude": ["target/**", "scripts/tests/**"]
   },
   "verify": [
-    "cargo test --workspace",
-    "python3 -m unittest discover -s scripts/tests -p 'test_*.py'"
+    "./init.sh"
   ]
 }
