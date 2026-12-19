@@ -157,5 +157,33 @@ class TestExportLangfuse(unittest.TestCase):
         self.assertEqual(spans[1]["parentSpanId"], spans[0]["spanId"])
 
 
+class TestDefaultCatalog(unittest.TestCase):
+    def _home(self, td, *rels):
+        home = pathlib.Path(td)
+        for rel in rels:
+            p = home / rel / "catalog.json"
+            p.parent.mkdir(parents=True)
+            p.write_text("{}", encoding="utf-8")
+        return home
+
+    def test_prefers_project_checkout(self):
+        with tempfile.TemporaryDirectory() as td:
+            home = self._home(td, "Project/h2-workflow", ".pi/agent/git/github.com/herocwhsu/h2-workflow")
+            self.assertEqual(load_module().default_catalog(home), home / "Project/h2-workflow/catalog.json")
+
+    def test_falls_back_to_pi_installed_clone(self):
+        with tempfile.TemporaryDirectory() as td:
+            home = self._home(td, ".pi/agent/git/github.com/herocwhsu/h2-workflow")
+            self.assertEqual(
+                load_module().default_catalog(home),
+                home / ".pi/agent/git/github.com/herocwhsu/h2-workflow/catalog.json",
+            )
+
+    def test_neither_present_keeps_project_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            home = pathlib.Path(td)
+            self.assertEqual(load_module().default_catalog(home), home / "Project/h2-workflow/catalog.json")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state
-Phases 0–7 are on `main` (Phase 6 `3108a9f`, Phase 7 `519f741`). `pi-workflow` integration is current: the roster generator reads canonical `outsideAgents` keys (`kiro-gw:claude|gpt`, `agy:gemini`, `direct:claude|gpt`) from `pi-workflow/catalog.json`, and `scripts/eval/export-langfuse.py` pushes bundles to Langfuse through ingestion or OTLP v4 (`LANGFUSE_API_MODE=otel`) with a `harness:agent-native` tag. `docs/use-cases.md` §7 has the integration flow chart.
+Phases 0–7 are on `main` (Phase 6 `3108a9f`, Phase 7 `519f741`). `h2-workflow` integration is current: the roster generator reads canonical `outsideAgents` keys (`kiro-gw:claude|gpt`, `agy:gemini`, `direct:claude|gpt`) from `h2-workflow/catalog.json`, and `scripts/eval/export-langfuse.py` pushes bundles to Langfuse through ingestion or OTLP v4 (`LANGFUSE_API_MODE=otel`) with a `harness:agent-native` tag. `docs/use-cases.md` §7 has the integration flow chart.
 
 ## In flight
 None.
@@ -64,7 +64,7 @@ None.
 
 ## Standing decisions
 - **Architecture:** Option B (Tokio + Apalis + Rig + custom Agent Adapters + ACP/A2A/MCP + PostgreSQL + Axum).
-- **Subagent policy (updated 2026-12-15):** Use outside subagents (`~/Project/pi-workflow/scripts/outside-agent.sh run --purpose delegate --allow-edits --from gemini`) for implementation waves; keep both inner and outside (`claude-kiro` / `codex-kiro`) subagents for planning review and whole-branch code review; concurrency cap <= 3.
+- **Subagent policy (updated 2026-12-15):** Use outside subagents (h2-workflow's `scripts/outside-agent.sh run --purpose delegate --allow-edits --from gemini`, under `~/Project/h2-workflow` or the Pi-installed clone `~/.pi/agent/git/github.com/herocwhsu/h2-workflow`) for implementation waves; keep both inner and outside (`claude-kiro` / `codex-kiro`) subagents for planning review and whole-branch code review; concurrency cap <= 3.
 - **Toolchain DI:** `scripts/cargo-run.sh` injects `scripts/runners/rustup.sh` (default) or `scripts/runners/docker.sh`, driven by `rust-toolchain.toml` and invoked by stateless `./init.sh`.
 - **Runtime DI:** `SubprocessAdapter` accepts `Arc<dyn CommandRunner>` (`LocalCommandRunner` default).
 - **Phase 2 DAG & Queue:** Use `petgraph::stable_graph::StableDiGraph` + `WorkflowExecutor` for runtime-dynamic, JSON-serializable, checkpointed DAGs (ready for Phase 3 dynamic planning/replanning) rather than `apalis-workflow`'s compile-time tuple DAGs, with `apalis` / `apalis-postgres` handling durable job queuing and worker dispatch.

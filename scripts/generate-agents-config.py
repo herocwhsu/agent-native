@@ -15,7 +15,21 @@ import pathlib
 import sys
 from typing import Any
 
-DEFAULT_CATALOG = pathlib.Path.home() / "Project" / "h2-workflow" / "catalog.json"
+CATALOG_CANDIDATES = (
+    pathlib.Path("Project") / "h2-workflow" / "catalog.json",
+    pathlib.Path(".pi") / "agent" / "git" / "github.com" / "herocwhsu" / "h2-workflow" / "catalog.json",
+)
+
+
+def default_catalog(home: pathlib.Path) -> pathlib.Path:
+    # Hosts differ: a ~/Project checkout, or only the clone `pi install git:...` made.
+    for rel in CATALOG_CANDIDATES:
+        if os.path.isfile(home / rel):
+            return home / rel
+    return home / CATALOG_CANDIDATES[0]
+
+
+DEFAULT_CATALOG = default_catalog(pathlib.Path.home())
 
 ALLOWED_KEYS = frozenset({
     "kind",

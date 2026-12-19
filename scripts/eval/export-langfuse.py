@@ -21,7 +21,21 @@ from datetime import datetime, timezone
 from typing import Any
 
 NAMESPACE = uuid.UUID("8b2d9a40-6f3e-4c1b-9a2d-5e1f7c8a9b01")
-DEFAULT_CATALOG = pathlib.Path.home() / "Project" / "h2-workflow" / "catalog.json"
+CATALOG_CANDIDATES = (
+    pathlib.Path("Project") / "h2-workflow" / "catalog.json",
+    pathlib.Path(".pi") / "agent" / "git" / "github.com" / "herocwhsu" / "h2-workflow" / "catalog.json",
+)
+
+
+def default_catalog(home: pathlib.Path) -> pathlib.Path:
+    # Hosts differ: a ~/Project checkout, or only the clone `pi install git:...` made.
+    for rel in CATALOG_CANDIDATES:
+        if os.path.isfile(home / rel):
+            return home / rel
+    return home / CATALOG_CANDIDATES[0]
+
+
+DEFAULT_CATALOG = default_catalog(pathlib.Path.home())
 DEFAULT_LANGFUSE_ENV = pathlib.Path.home() / ".pi" / "agent" / "langfuse.env"
 MAX_CHARS = 8000
 
